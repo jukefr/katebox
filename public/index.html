@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a0a0c">
+  <meta name="description" content="Katebox is a collaborative YouTube and SoundCloud queue. Start a room, share the link, and watch or listen together. Everyone adds links; the host plays them one by one.">
+  <title>Katebox — watch and listen together</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="page page--landing">
+  <div class="ambient" aria-hidden="true">
+    <span class="ambient-orb ambient-orb--a"></span>
+    <span class="ambient-orb ambient-orb--b"></span>
+    <span class="ambient-grid"></span>
+  </div>
+
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="Katebox home">
+      <svg class="brand-mark" width="30" height="30" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs>
+          <clipPath id="kb-flag"><rect width="40" height="40" rx="12"/></clipPath>
+        </defs>
+        <g clip-path="url(#kb-flag)">
+          <rect width="40" height="8" fill="#5BCEFA"/>
+          <rect y="8" width="40" height="8" fill="#F5A9B8"/>
+          <rect y="16" width="40" height="8" fill="#FFFFFF"/>
+          <rect y="24" width="40" height="8" fill="#F5A9B8"/>
+          <rect y="32" width="40" height="8" fill="#5BCEFA"/>
+        </g>
+        <path d="M16.2 12.7v14.6L28.8 20 16.2 12.7Z" fill="#11131B"/>
+      </svg>
+      <span class="brand-name">katebox</span>
+    </a>
+    <span class="header-badge"><span class="badge-dot"></span> Real-time collaborative queues</span>
+  </header>
+
+  <main class="landing-main">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span> Watch together, listen together</p>
+        <h1>Watch &amp; listen<br><em>together.</em></h1>
+        <p class="lede">Start a room, drop the link in the group chat, and build one shared queue. Everyone adds videos and tracks — the host plays them back to back, automatically.</p>
+
+        <form class="entry-card" id="entry-form" novalidate>
+          <label class="field-label" for="display-name">Your name</label>
+          <input class="input" id="display-name" name="name" maxlength="24" placeholder="What should we call you?" autocomplete="nickname" spellcheck="false" required>
+
+          <button class="btn btn-primary btn-lg entry-primary" id="create-btn" type="submit" value="create">
+            Start a room
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </button>
+
+          <div class="or"><span>or join with a code</span></div>
+
+          <div class="join-row">
+            <input class="input code-input" id="room-code" maxlength="64" placeholder="ABC123" autocomplete="off" spellcheck="false" aria-label="Room code">
+            <button class="btn btn-outline" id="join-btn" type="submit" value="join">Join room</button>
+          </div>
+
+          <p class="form-error" id="landing-error" role="alert" hidden></p>
+        </form>
+
+        <p class="fineprint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          No sign-up. No downloads. Just a link.
+        </p>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-halo"></div>
+        <div class="art-stack">
+          <div class="art-card">
+            <div class="art-player">
+              <div class="art-screen">
+                <span class="screen-orb screen-orb--one"></span>
+                <span class="screen-orb screen-orb--two"></span>
+                <span class="screen-label"><span></span> Watching together</span>
+                <span class="art-play">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>
+                </span>
+              </div>
+              <div class="art-now">
+                <span class="art-now-dot"></span>
+                <div class="art-now-text">
+                  <strong>Midnight City</strong>
+                  <span>M83 · added by Ava</span>
+                </div>
+                <span class="art-time">2:14</span>
+              </div>
+              <div class="art-track"><span></span></div>
+            </div>
+
+            <div class="art-queue">
+              <div class="art-queue-head">
+                <span>Up next</span>
+                <span class="art-count">4</span>
+              </div>
+              <div class="art-row">
+                <span class="art-thumb art-thumb--a"></span>
+                <span class="art-lines"><i></i><i></i></span>
+                <span class="art-row-num">1</span>
+              </div>
+              <div class="art-row">
+                <span class="art-thumb art-thumb--b"></span>
+                <span class="art-lines"><i></i><i></i></span>
+                <span class="art-row-num">2</span>
+              </div>
+              <div class="art-row">
+                <span class="art-thumb art-thumb--c"></span>
+                <span class="art-lines"><i></i><i></i></span>
+                <span class="art-row-num">3</span>
+              </div>
+              <div class="art-add"><span>+</span> Paste a link…</div>
+            </div>
+
+            <div class="art-people">
+              <span class="mini-avatar" style="--h: 196">K</span>
+              <span class="mini-avatar" style="--h: 330">A</span>
+              <span class="mini-avatar" style="--h: 262">M</span>
+              <span class="art-people-label">3 watching</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="steps" aria-label="How Katebox works">
+      <article class="step">
+        <span class="step-num">01</span>
+        <h2>Start a room</h2>
+        <p>One click, zero setup. You become the host and your player is ready to go.</p>
+      </article>
+      <article class="step">
+        <span class="step-num">02</span>
+        <h2>Share one link</h2>
+        <p>Send the room link to your friends. They join with a name — no account required.</p>
+      </article>
+      <article class="step">
+        <span class="step-num">03</span>
+        <h2>Build the queue</h2>
+        <p>Anyone can paste a YouTube video or SoundCloud track. They play in order, auto-advancing on the host.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Katebox · made for good company</span>
+    <span class="footer-meta">Rooms fade away after 48 hours</span>
+  </footer>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+  <script type="module" src="/js/landing.js"></script>
+</body>
+</html>
