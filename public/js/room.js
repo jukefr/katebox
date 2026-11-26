@@ -1083,9 +1083,13 @@ if (window.Sortable) {
     dragClass: 'queue-drag',
     fallbackOnBody: true,
     delayOnTouchOnly: true,
-    delay: 120,
-    touchStartThreshold: 4,
+    delay: 80,
+    touchStartThreshold: 2,
     fallbackTolerance: 4,
+    scroll: true,
+    scrollSensitivity: 70,
+    scrollSpeed: 14,
+    bubbleScroll: true,
     onStart: () => {
       queueDragging = true;
     },

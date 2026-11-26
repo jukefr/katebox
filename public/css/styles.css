@@ -2055,6 +2055,9 @@ svg {
   color: var(--faint);
   cursor: grab;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   transition: color 0.16s ease, background 0.16s ease;
 }
 
@@ -2110,6 +2113,15 @@ svg {
   border-radius: 7px;
   overflow: hidden;
   background: linear-gradient(135deg, #24242d, #16161c);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.q-thumb:active {
+  cursor: grabbing;
 }
 
 .q-thumb img {
