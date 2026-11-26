@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "models:fetch": "node scripts/fetch-models.mjs"
   },
   "engines": {
     "node": ">=20"
@@ -19,5 +20,8 @@
   },
   "devDependencies": {
     "socket.io-client": "^4.8.4"
+  },
+  "optionalDependencies": {
+    "onnxruntime-node": "^1.31.1"
   }
 }

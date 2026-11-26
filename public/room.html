@@ -49,6 +49,10 @@
     </div>
 
     <div class="room-header-right">
+      <button class="btn btn-outline share-btn room-play" id="arcade-play" type="button" title="Play or join Asteroid Beat" aria-label="Play or join Asteroid Beat">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7h13A3.5 3.5 0 0 1 22 10.5v4a3.5 3.5 0 0 1-6.3 2.1L14 15h-4l-1.7 1.6A3.5 3.5 0 0 1 2 14.5v-4A3.5 3.5 0 0 1 5.5 7Z"/><path d="M6 11h4M8 9v4"/><path d="M15 10h.01M17.5 12.5h.01"/></svg>
+        <span class="share-label">Play</span>
+      </button>
       <div class="presence" id="presence" aria-label="People in this room"></div>
       <button class="btn btn-outline share-btn" id="share-btn" type="button">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg>
@@ -193,6 +197,14 @@
     </aside>
   </main>
 
+  <footer class="room-footer">
+    <span>Katebox · made for good company</span>
+    <a class="queue-support" href="https://ko-fi.com/cmoswipe" target="_blank" rel="noopener noreferrer" title="Buy me a dix balles de shit on Ko-fi" aria-label="Buy me a dix balles de shit on Ko-fi (opens in a new tab)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M7 3v2M11 2v3M15 3v2"/></svg>
+      <span>buy me a dix balles de shit</span>
+    </a>
+  </footer>
+
   <div class="notfound" id="notfound" hidden>
     <div class="notfound-card">
       <div class="notfound-mark" aria-hidden="true">
@@ -245,5 +257,6 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="/vendor/sortable.min.js"></script>
   <script type="module" src="/js/room.js"></script>
+  <script type="module" src="/js/game.js"></script>
 </body>
 </html>

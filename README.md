@@ -22,6 +22,46 @@ A collaborative YouTube and SoundCloud queue for you and your friends. Start a r
 
 ![Katebox playing a SoundCloud track](docs/soundcloud.png)
 
+## Arcade
+
+Click **Play** in the room’s top bar. The arcade opens automatically on the host’s screen as an overlay over the current cover/clip, and anyone already in the room can press Play on their own device to join. No QR code, no game code.
+
+**Asteroid Beat** turns the room’s music into a five-zone rhythm game. Every pilot gets an equal slice of the ring — capped at just under half the circle so even a solo player stays readable — with five zones: **far left / left / centre / right / far right**. Notes ride the beat outward from the central core — slide into the matching zone before they land. Being settled in the right zone scores **PERFECT**; a last-moment slide scores **GOOD**. Combos multiply your score, and the highest score after 60 seconds wins.
+
+On this keyboard:
+
+- **Blue:** `A` / `D` — press either key to join; slide one zone left / right
+- **Pink:** `←` / `→` — press either key to join; slide one zone left / right
+- **Mint:** `F` / `G` — press either key to join mid-round
+- **Lavender:** `J` / `L` — press either key to join mid-round
+
+### Start from the room
+
+The room’s **Play** button is the whole invite. Anyone in the room can press it; the arcade opens automatically on the host’s screen, over the current cover/clip. Everyone else just presses Play to join. Your device is detected automatically:
+
+- **Phone/tablet:** notes fall from the top of the screen down to a line about 90vh below; tap the orb when it reaches the line. The phone shows only your own notes and five zones.
+- **Computer:** use `←` / `→` or `A` / `D` (or a mouse swipe) to slide the five-zone bar.
+
+Phone charts ignore the five-zone travel-time limit — notes can jump to opposite zones because you’re tapping rather than sliding. Computer/slide charts keep the reaction-time + movement budget so they stay reachable.
+
+The game starts automatically on the **first movement or tap**. Rounds and track changes transition automatically; there is no host start button to wait for. Inactive controllers are dropped after about 30 seconds, and the session stays open for everyone else.
+
+There is **no player cap**, and nobody on the host keyboard is forced to play. The host can just watch; press A/D, ←/→, F/G or J/L to drop a local ship in whenever you want. Any number of phones or extra computers can join alongside them. The ring gets crowded, but that’s part of the deal.
+
+`P` pauses, `Space` manually starts/resumes, `T` taps the beat, `Esc` closes. Local pilots need a hardware keyboard; phones use touch.
+
+### Beatmaps
+
+Mapped charts are currently **SoundCloud-only**: YouTube blocks server-side downloads without a login, so YouTube rooms use the estimated beat grid. For SoundCloud, the server reads the audio with `yt-dlp`, detects the hits and tempo with `ffmpeg`, and caches a beatmap under `data/beatmaps/`. Notes are placed on detected drum/transient hits: quiet passages stay sparse and drum-led, while drops and busy sections get denser phrases, chords and harder zone jumps. If a track feels slightly early or late, tap `T` a few times on the ready screen to nudge the chart’s audio offset. The chart follows the actual song. The first read takes a few seconds; later rounds reuse the cached map. If analysis is unavailable, tap `T` (or **Tap the beat**) along with the music to lock the BPM and phase. On the landing page, where there is no room track, it runs a 120 BPM practice chart. If the music pauses mid-round the game waits, and if the track ends or changes the round ends with final scores.
+
+For SoundCloud-mapped charts the server needs `yt-dlp` and `ffmpeg`. Without them the arcade still runs, using the estimated beat grid. The analyser only uses the current room track and caches the result; it does not keep copies of the audio.
+
+![Asteroid Beat with phone players](docs/arcade.png)
+
+![Phone controller](docs/play.png)
+
+![Mapped SoundCloud chart](docs/beatmap.png)
+
 ## Run it
 
 Requires Node.js 20 or newer.
@@ -34,6 +74,17 @@ npm start
 Open <http://localhost:3000>.
 
 For development, `npm run dev` restarts the server when server files change. The static frontend is plain HTML/CSS/JS and needs no build step.
+
+For audio-mapped arcade charts, install `ffmpeg` and `yt-dlp` on the server:
+
+```bash
+# Debian / Ubuntu
+sudo apt install ffmpeg
+sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+sudo chmod +x /usr/local/bin/yt-dlp
+```
+
+Without them the arcade still runs, using its estimated beat grid.
 
 ### Environment
 
@@ -50,6 +101,7 @@ For development, `npm run dev` restarts the server when server files change. The
 - If the host disconnects, the server freezes playback at that moment. The new host's **Take over** click resumes from the frozen position.
 - Playback is driven by the host, but every browser plays its own copy of the media so remote friends can watch or listen together.
 - SoundCloud playback runs through the official Widget API. The widget is kept out of the layout so the room can show its own artwork stage; the source link provides attribution.
+- Asteroid Beat asks the server for a beatmap of the current track. The server downloads it temporarily, analyses it in a separate process, caches the onsets/tempo, then deletes the audio.
 
 ## Host / guest rules
 
@@ -72,6 +124,7 @@ The host role is tied to the browser's local identity. It transfers automaticall
 - Node.js, Express 5, Socket.IO
 - Vanilla HTML, CSS and JavaScript (ES modules)
 - YouTube IFrame Player API and SoundCloud Widget API
+- A dependency-free HTML canvas rhythm arcade
 - [SortableJS](https://github.com/SortableJS/Sortable) (vendored, MIT) for mouse and touch drag-and-drop
 - [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (vendored, MIT) for the invite QR
 - Public oEmbed metadata from both providers (no API keys)
@@ -90,7 +143,7 @@ public/
   index.html     Landing page
   room.html      Room page
   css/styles.css
-  js/            Frontend modules
+  js/            Frontend modules, including the rhythm arcade
   vendor/        Vendored SortableJS and qrcode-generator + licenses
 scripts/
   smoke.mjs      Backend integration test
@@ -105,6 +158,10 @@ npm run smoke
 ```
 
 The smoke test creates a room, connects a host and a guest, adds YouTube and SoundCloud items, checks permissions and duplicates, reorders and shuffles the queue, skips tracks, verifies host disconnect handling, and promotes the guest to host.
+
+## Support
+
+If Katebox is useful to you, you can support it on [Ko-fi](https://ko-fi.com/cmoswipe). There’s also a Support button in the site header and in the room’s queue footer.
 
 ## Notes and limitations
 

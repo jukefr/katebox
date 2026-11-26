@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0a0c">
+  <meta name="robots" content="noindex">
+  <title>Play · Katebox Arcade</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/play.css">
+</head>
+<body class="page page--play">
+  <main class="play-shell">
+    <header class="play-head">
+      <p class="play-kicker"><span></span> Katebox arcade</p>
+      <h1>Asteroid <em>beat.</em></h1>
+      <p class="play-sub">Match the zone when the note lands.</p>
+    </header>
+
+    <section class="play-join" id="play-join">
+      <p class="play-code" id="play-code"></p>
+      <p class="play-error" id="play-error" hidden></p>
+      <label class="field-label" for="play-name">Your name</label>
+      <input class="input" id="play-name" name="name" maxlength="24" autocomplete="nickname" spellcheck="false" placeholder="What should we call you?" required>
+      <button class="btn btn-primary" id="play-enter" type="button">Join game</button>
+      <p class="play-small" id="play-join-hint">Swipe or press <kbd>←</kbd> <kbd>→</kbd> to slide between the five zones.</p>
+    </section>
+
+    <section class="play-game" id="play-game" hidden>
+      <div class="play-hud">
+        <div class="play-identity">
+          <span class="play-player-name" id="play-player-name">Player</span>
+          <span class="play-status" id="play-status">Connected</span>
+        </div>
+        <div class="play-stats">
+          <span class="play-score" id="play-score">0</span>
+          <span class="play-combo" id="play-combo"></span>
+        </div>
+      </div>
+
+      <button class="btn btn-primary play-start" id="play-start" type="button" hidden>Start round</button>
+
+      <div class="play-target">
+        <div class="play-target-head">
+          <span>Target</span>
+          <strong id="play-target-name">Waiting for notes…</strong>
+        </div>
+        <div class="play-target-track"><i id="play-target-fill"></i></div>
+      </div>
+
+      <div class="play-strip" id="play-strip" aria-label="Five zones">
+        <div class="play-hit-line" id="play-hit-line" aria-hidden="true"></div>
+        <div class="play-notes" id="play-notes" aria-hidden="true"></div>
+        <div class="play-cursor" id="play-cursor"></div>
+        <div class="play-zone" data-zone="0"><span>L2</span></div>
+        <div class="play-zone" data-zone="1"><span>L1</span></div>
+        <div class="play-zone" data-zone="2"><span>C</span></div>
+        <div class="play-zone" data-zone="3"><span>R1</span></div>
+        <div class="play-zone" data-zone="4"><span>R2</span></div>
+      </div>
+
+      <p class="play-hint" id="play-hint">Swipe left or right · or use <kbd>←</kbd> / <kbd>→</kbd></p>
+      <div class="play-judge" id="play-judge" aria-live="polite"></div>
+      <p class="play-note" id="play-note">Waiting for the host to start…</p>
+      <button class="play-leave" id="play-leave" type="button">Leave</button>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/play.js"></script>
+</body>
+</html>

@@ -14,6 +14,7 @@ import {
 
 const code = (location.pathname.match(/^\/r\/([A-Za-z0-9]{4,8})\/?$/) || [])[1]?.toUpperCase() || '';
 const identity = { id: userId(), name: loadName() };
+const arcadePlayBtn = document.querySelector('#arcade-play');
 
 const els = {
   roomName: $('#room-name'),
@@ -110,6 +111,7 @@ let scReady = false;
 let scPlaying = false;
 let scMuted = true;
 let scPosition = 0;
+let scPositionAt = performance.now();
 let scDuration = 0;
 let currentSoundCloudKey = null;
 let scLoadTimer = null;
@@ -274,8 +276,16 @@ function currentMediaKey() {
   return '';
 }
 
+function setSoundCloudPosition(value) {
+  scPosition = Math.max(0, Number(value) || 0);
+  scPositionAt = performance.now();
+}
+
 function mediaTime() {
-  if (isSoundCloudMedia()) return scPosition || 0;
+  if (isSoundCloudMedia()) {
+    if (!scPlaying) return scPosition || 0;
+    return Math.max(0, scPosition + (performance.now() - scPositionAt) / 1000);
+  }
   if (!playerReady || !player) return 0;
   try {
     return player.getCurrentTime() || 0;
@@ -399,7 +409,7 @@ function mediaSeek(seconds) {
   const value = Math.max(0, Number(seconds) || 0);
   if (isSoundCloudMedia()) {
     if (!scReady || !scWidget) return;
-    scPosition = value;
+    setSoundCloudPosition(value);
     try {
       scWidget.seekTo(Math.round(value * 1000));
     } catch {
@@ -598,6 +608,20 @@ socket.on('playback', (playback) => {
   updatePlayerChrome();
   updateProgress();
   renderNow();
+});
+
+socket.on('arcade:launch', (payload) => {
+  if (!joined) return;
+  if (isHost()) {
+    const open = () => {
+      if (typeof window.KateboxArcade?.open === 'function') window.KateboxArcade.open();
+      else setTimeout(open, 120);
+    };
+    open();
+    toast(`${payload?.byName || 'Someone'} started the arcade.`);
+  } else {
+    toast('Arcade started — hit Play to join.');
+  }
 });
 
 socket.on('notice', (notice) => {
@@ -1084,6 +1108,33 @@ function closeQrModal() {
   qrPreviousFocus = null;
 }
 
+if (arcadePlayBtn) {
+  arcadePlayBtn.addEventListener('click', () => {
+    if (!room || !joined) return;
+    if (isHost()) {
+      if (typeof window.KateboxArcade?.open === 'function') {
+        window.KateboxArcade.open();
+      } else {
+        toast('The arcade is still loading. Try again in a moment.');
+      }
+      return;
+    }
+
+    const target = `/play/${encodeURIComponent(room.code)}?name=${encodeURIComponent(identity.name)}&auto=1`;
+    socket.timeout(6000).emit('arcade:launch', {}, (error, response) => {
+      if (error) {
+        toast('Could not reach the host screen. Try again.');
+        return;
+      }
+      if (!response?.ok) {
+        toast(response?.error || 'The host is offline right now.');
+        return;
+      }
+      location.href = target;
+    });
+  });
+}
+
 els.qrInvite.addEventListener('click', openQrModal);
 els.qrClose.addEventListener('click', closeQrModal);
 
@@ -1352,7 +1403,7 @@ function createSoundCloudPlayer(item) {
   scReady = false;
   scPlaying = false;
   scMuted = !pendingAudible;
-  scPosition = 0;
+  setSoundCloudPosition(0);
   scDuration = 0;
   currentSoundCloudKey = item.sourceId || item.sourceUrl;
   hasStarted = false;
@@ -1444,7 +1495,7 @@ function onSoundCloudReady(widget, initialAutoplay) {
   const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay);
   suppressSyncUntil = Date.now() + 1200;
 
-  scPosition = start;
+  setSoundCloudPosition(start);
   try {
     if (start > 1) widget.seekTo(Math.round(start * 1000));
     if (wantsPlay) widget.play();
@@ -1468,6 +1519,7 @@ function onSoundCloudReady(widget, initialAutoplay) {
 function onSoundCloudPlay() {
   if (mediaProvider !== 'soundcloud') return;
   scPlaying = true;
+  scPositionAt = performance.now();
   hasStarted = true;
   scUserPauseRequested = false;
   if (isHost()) reportPlayback(true);
@@ -1477,7 +1529,11 @@ function onSoundCloudPlay() {
 
 function onSoundCloudPause() {
   if (mediaProvider !== 'soundcloud') return;
+  if (scPlaying) {
+    scPosition = Math.max(0, scPosition + (performance.now() - scPositionAt) / 1000);
+  }
   scPlaying = false;
+  scPositionAt = performance.now();
   // SoundCloud can emit a pause while Chrome is refusing the first
   // autoplay. Only trust a pause after real progress (or a host action),
   // otherwise the room would silently pause for everyone.
@@ -1490,7 +1546,7 @@ function onSoundCloudPause() {
 
 function onSoundCloudProgress(event) {
   if (!event || !Number.isFinite(event.currentPosition)) return;
-  scPosition = Math.max(0, event.currentPosition / 1000);
+  setSoundCloudPosition(event.currentPosition / 1000);
   if (scPosition >= 1.5) scPlaybackConfirmed = true;
 }
 
@@ -1499,7 +1555,7 @@ function onSoundCloudSeek(widget) {
     widget.getPosition((value) => {
       if (mediaProvider !== 'soundcloud' || scWidget !== widget) return;
       const position = Number(value);
-      if (Number.isFinite(position)) scPosition = Math.max(0, position / 1000);
+      if (Number.isFinite(position)) setSoundCloudPosition(position / 1000);
       updateProgress();
       if (isHost() && hasStarted) reportPlayback(scPlaying);
     });
@@ -1714,18 +1770,18 @@ function applyRemotePlayback() {
       if (pb?.playing) {
         if (!scPlaying) {
           if (Math.abs(scPosition - target) > 1.5) {
-            scPosition = target;
+            setSoundCloudPosition(target);
             scWidget.seekTo(Math.round(target * 1000));
           }
           scWidget.play();
         } else if (Math.abs(scPosition - target) > 2.5) {
-          scPosition = target;
+          setSoundCloudPosition(target);
           scWidget.seekTo(Math.round(target * 1000));
         }
       } else {
         if (scPlaying) scWidget.pause();
         if (Math.abs(scPosition - target) > 1.5) {
-          scPosition = target;
+          setSoundCloudPosition(target);
           scWidget.seekTo(Math.round(target * 1000));
         }
       }
@@ -1819,7 +1875,7 @@ function destroyPlayer() {
   scReady = false;
   scPlaying = false;
   scMuted = true;
-  scPosition = 0;
+  setSoundCloudPosition(0);
   scDuration = 0;
   scPlaybackConfirmed = false;
   scUserPauseRequested = false;
@@ -2035,6 +2091,42 @@ window.addEventListener('resize', () => {
 window.addEventListener('beforeunload', () => {
   socket.disconnect();
 });
+
+window.KateboxMedia = {
+  getState() {
+    const item = room?.nowPlaying;
+    if (!item) return { hasTrack: false, roomCode: room?.code || '' };
+
+    const playing = Boolean(room.playback?.playing);
+    let time = 0;
+    let duration = 0;
+
+    try {
+      time = playing && playerReady && mediaPlaying() ? mediaTime() : targetPosition();
+    } catch {
+      time = targetPosition();
+    }
+
+    try {
+      if (playerReady) duration = mediaDuration();
+    } catch {
+      duration = 0;
+    }
+
+    return {
+      hasTrack: true,
+      roomCode: room?.code || '',
+      key: `${item.provider}:${item.sourceId}`,
+      sourceId: item.sourceId || '',
+      title: item.title || 'Untitled',
+      author: item.author || '',
+      provider: item.provider || 'youtube',
+      playing,
+      time: Number.isFinite(time) ? time : 0,
+      duration: Number.isFinite(duration) ? duration : 0,
+    };
+  },
+};
 
 renderInviteQr();
 boot();

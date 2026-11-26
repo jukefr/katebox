@@ -5,6 +5,8 @@ import express from 'express';
 import { Server } from 'socket.io';
 import { MAX_QUEUE, RoomStore, normalizeCode } from './rooms.js';
 import { fetchMediaMeta, parseMediaUrl } from './media.js';
+import { beatmapErrorMessage, beatmapForItem } from './beatmaps.js';
+import { attachArcade } from './arcade.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -80,8 +82,44 @@ app.get('/api/rooms/:code', (req, res) => {
   });
 });
 
+app.get('/api/beatmap', async (req, res) => {
+  const code = normalizeCode(req.query.code);
+  const room = store.get(code);
+  if (!room) return res.status(404).json({ error: 'room-not-found' });
+
+  const item = room.nowPlaying;
+  if (!item) return res.status(404).json({ error: 'no-track' });
+
+  const key = `${item.provider}:${item.sourceId}`;
+  if (typeof req.query.key === 'string' && req.query.key && req.query.key !== key) {
+    return res.status(409).json({ error: 'track-changed', key });
+  }
+  if (item.provider !== 'soundcloud') {
+    return res.status(400).json({
+      error: 'unsupported-provider',
+      message: 'Mapped charts are currently SoundCloud-only',
+    });
+  }
+
+  try {
+    const chart = await beatmapForItem(item);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.json(chart);
+  } catch (error) {
+    console.warn(`[beatmap] ${key}: ${error.message}`);
+    return res.status(503).json({
+      error: 'beatmap-unavailable',
+      message: beatmapErrorMessage(error),
+    });
+  }
+});
+
 app.get('/r/:code', (req, res) => {
   res.sendFile(path.join(ROOT, 'public', 'room.html'));
+});
+
+app.get('/play/:code', (req, res) => {
+  res.sendFile(path.join(ROOT, 'public', 'play.html'));
 });
 
 app.use(express.static(path.join(ROOT, 'public'), { maxAge: 0 }));
@@ -97,8 +135,10 @@ const server = http.createServer(app);
 const io = new Server(server, {
   pingInterval: 20_000,
   pingTimeout: 20_000,
-  maxHttpBufferSize: 32 * 1024,
+  maxHttpBufferSize: 128 * 1024,
 });
+
+attachArcade(io, { cleanName, cleanUserId });
 
 /** code -> Map<userId, { userId, name, sockets:Set, joinedAt }> */
 const presence = new Map();
@@ -334,6 +374,17 @@ io.on('connection', (socket) => {
       store.touch(ctx.room);
     }
     broadcastState(ctx.room);
+    return respond({ ok: true });
+  });
+
+  socket.on('arcade:launch', (payload, ack) => {
+    const respond = typeof ack === 'function' ? ack : () => {};
+    const ctx = socketContext(socket);
+    if (!ctx) return respond({ ok: false, error: 'You are not in this room.' });
+    if (!isUserOnline(ctx.room.code, ctx.room.hostId)) {
+      return respond({ ok: false, error: 'The host is offline right now.' });
+    }
+    io.to(channel(ctx.room.code)).emit('arcade:launch', { byName: ctx.name });
     return respond({ ok: true });
   });
 

@@ -3,3 +3,4 @@ data/*.json
 data/*.json.tmp
 .DS_Store
 *.log
+data/beatmaps/
