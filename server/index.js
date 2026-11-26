@@ -115,10 +115,12 @@ app.get('/api/beatmap', async (req, res) => {
 });
 
 app.get('/r/:code', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(path.join(ROOT, 'public', 'room.html'));
 });
 
 app.get('/play/:code', (req, res) => {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.sendFile(path.join(ROOT, 'public', 'play.html'));
 });
 

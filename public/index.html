@@ -4,9 +4,110 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0c">
-  <meta name="description" content="Katebox is a collaborative YouTube and SoundCloud queue. Start a room, share the link, and watch or listen together. Everyone adds links; the host plays them one by one.">
-  <title>Katebox — watch and listen together</title>
+  <meta name="description" content="Katebox is a free shared queue for YouTube videos and SoundCloud tracks. Start a room, share one link, and watch or listen together in sync. No account or download needed.">
+  <meta name="keywords" content="watch together, listen together, shared YouTube queue, SoundCloud queue, watch party, synchronized playback, collaborative playlist">
+  <meta name="author" content="Katebox">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://box.juke.fr/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Katebox">
+  <meta property="og:title" content="Katebox — watch and listen together">
+  <meta property="og:description" content="Start a room, share one link, and build one shared YouTube and SoundCloud queue. Everyone adds something; the host plays it back to back.">
+  <meta property="og:url" content="https://box.juke.fr/">
+  <meta property="og:image" content="https://box.juke.fr/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Katebox landing page with a shared YouTube and SoundCloud queue">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Katebox — watch and listen together">
+  <meta name="twitter:description" content="A free shared queue for YouTube and SoundCloud. One link, one room, no accounts.">
+  <meta name="twitter:image" content="https://box.juke.fr/og.png">
+  <title>Katebox — watch YouTube and listen to SoundCloud together</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebSite",
+        "@id": "https://box.juke.fr/#website",
+        "url": "https://box.juke.fr/",
+        "name": "Katebox",
+        "description": "A shared YouTube and SoundCloud queue for watching and listening together."
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://box.juke.fr/#app",
+        "name": "Katebox",
+        "url": "https://box.juke.fr/",
+        "description": "Start a room, share one link, and build a shared queue of YouTube videos and SoundCloud tracks that plays back to back.",
+        "applicationCategory": "EntertainmentApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Shared YouTube and SoundCloud queue",
+          "One-link rooms with no account required",
+          "Automatic playback and queue advance",
+          "Synchronized playback for guests",
+          "Rooms persist for 48 hours"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://box.juke.fr/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Do I need an account to use Katebox?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Enter a display name, start a room or join with a room link, and you are in. There is no sign-up."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What can I add to a Katebox room?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "You can add public YouTube videos and individual SoundCloud tracks. SoundCloud playlists and sets are not supported yet."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does everyone need to download anything?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Katebox runs in the browser. The host's player keeps the queue moving and guests follow along in sync, with their own audio controls."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How long does a Katebox room last?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Rooms survive server restarts and expire after 48 hours of inactivity."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I use Katebox on my phone?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Open the room link on your phone, enter a name, and join. Audio plays on each device, so everyone can set their own volume."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -151,6 +252,38 @@
         <h2>Build the queue</h2>
         <p>Anyone can paste a YouTube video or SoundCloud track. They play in order, auto-advancing on the host.</p>
       </article>
+    </section>
+
+    <section class="about" aria-labelledby="about-title">
+      <div class="about-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span> A shared queue for YouTube and SoundCloud</p>
+        <h2 id="about-title">A watch party without the setup.</h2>
+        <p>Katebox gives a group one place to collect links. Start a room, send the link to your friends, and anyone can paste a YouTube video or SoundCloud track into the same queue. The host's player keeps it moving, so nobody has to remember whose turn it is.</p>
+        <p>No accounts, extensions or downloads. Rooms are free, survive server restarts, and fade away after 48 hours of inactivity.</p>
+      </div>
+      <div class="faq" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">Common questions</h2>
+        <details>
+          <summary>Do I need an account?</summary>
+          <p>No. Enter a display name, start a room or open a room link, and you are in.</p>
+        </details>
+        <details>
+          <summary>What can I add?</summary>
+          <p>Public YouTube videos and individual SoundCloud tracks. SoundCloud playlists and sets are not supported yet.</p>
+        </details>
+        <details>
+          <summary>Does everyone need to download anything?</summary>
+          <p>No. Katebox runs in the browser. The host's player advances the queue and guests follow along in sync, with their own volume controls.</p>
+        </details>
+        <details>
+          <summary>How long does a room last?</summary>
+          <p>Rooms survive server restarts and expire after 48 hours of inactivity.</p>
+        </details>
+        <details>
+          <summary>Can I use it on my phone?</summary>
+          <p>Yes. Open the room link, enter a name, and join. Audio plays on each device, so everyone can set their own volume.</p>
+        </details>
+      </div>
     </section>
   </main>
 

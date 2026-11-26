@@ -197,6 +197,24 @@ export function attachArcade(io, { cleanName, cleanUserId }) {
       io.to(session.hostSocketId).emit('arcade:start', { id: clientId });
     });
 
+    socket.on('arcade:pointer', (payload) => {
+      const code = socket.data.arcadeCode;
+      const clientId = socket.data.arcadeClientId;
+      const session = code ? sessions.get(code) : null;
+      if (!session || !clientId) return;
+      const entry = session.controllers.get(clientId);
+      if (!entry || !entry.connected) return;
+
+      const zone = Number(payload?.zone);
+      if (!Number.isInteger(zone) || zone < 0 || zone > 4) return;
+      touchController(session, entry);
+      io.to(session.hostSocketId).emit('arcade:pointer', {
+        id: clientId,
+        zone,
+        down: Boolean(payload?.down),
+      });
+    });
+
     socket.on('arcade:tap', (payload) => {
       const code = socket.data.arcadeCode;
       const clientId = socket.data.arcadeClientId;
@@ -239,6 +257,9 @@ export function attachArcade(io, { cleanName, cleanUserId }) {
         io.to(entry.socketId).emit('arcade:state', {
           phase: payload.phase,
           title: payload.title,
+          beatmapState: typeof payload.beatmapState === 'string' ? payload.beatmapState : '',
+          sourcePlaying: Boolean(payload.sourcePlaying),
+          sourceIdle: Boolean(payload.sourceIdle),
           wrap: Boolean(payload.wrap),
           player: byId.get(entry.id) || null,
         });

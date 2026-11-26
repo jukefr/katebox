@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /r/
+Disallow: /play/
+Disallow: /api/
+Disallow: /socket.io/
+
+Sitemap: https://box.juke.fr/sitemap.xml

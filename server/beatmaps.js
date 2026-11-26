@@ -20,7 +20,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const WORKER = path.join(ROOT, 'scripts', 'beatmap-worker.mjs');
 const CACHE_DIR = path.join(ROOT, 'data', 'beatmaps');
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 9;
 const MAX_CONCURRENT = 2;
 const MAX_QUEUE = 6;
 const FAILURE_TTL_MS = 15 * 60_000;
@@ -166,13 +166,15 @@ async function analyse(item, key) {
     const onsets = result.onsets
       .filter((onset) => Array.isArray(onset) && Number.isFinite(onset[0]) && Number.isFinite(onset[1]))
       .slice(0, 8000)
-      .map(([time, strength, low, high, drumClass, percussive]) => [
+      .map(([time, strength, low, high, drumClass, percussive, duration, slide]) => [
         Number(time.toFixed(3)),
         Number(strength.toFixed(3)),
         Number(Math.max(0, Math.min(1, Number(low) || 0)).toFixed(3)),
         Number(Math.max(0, Math.min(1, Number(high) || 0)).toFixed(3)),
         Math.max(0, Math.min(6, Math.round(Number(drumClass) || 0))),
         Number(Math.max(0, Math.min(1, Number(percussive) || 0)).toFixed(3)),
+        Number(Math.max(0, Math.min(2.5, Number(duration) || 0)).toFixed(3)),
+        Math.sign(Number(slide) || 0),
       ]);
 
     const energy = parseTimeline(result.energy, 4000, 2);
@@ -213,7 +215,7 @@ async function analyse(item, key) {
       provider: item.provider,
       duration: Number(result.duration.toFixed(2)),
       bpm: Number.isFinite(result.bpm) ? Number(result.bpm.toFixed(1)) : null,
-      source: result.source === 'adtof' ? 'adtof' : 'dsp',
+      source: typeof result.source === 'string' ? result.source.slice(0, 32) : 'dsp',
       onsets,
       beats,
       downbeats,

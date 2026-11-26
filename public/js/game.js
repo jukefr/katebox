@@ -20,7 +20,7 @@ const ZONE_SETTLE = 0.09;
 const LEAD_IN = 2.6;
 const MAPPED_LEAD = 1.95;
 const ROUND_SECONDS = 60;
-const BEATMAP_VERSION = 4;
+const BEATMAP_VERSION = 9;
 const HUMAN_REACTION = 0.18;
 const ZONE_MOVE_TIME = 0.1;
 const PRESS_BUFFER = 0.07;
@@ -35,6 +35,8 @@ const MEDIUM_ZONES = [0, 2, 1, 3, 4];
 const HARD_ZONES = [0, 2, 4, 3, 1];
 const TAP_MEDIUM_ZONES = [0, 4, 2, 1, 3];
 const TAP_HARD_ZONES = [0, 4, 1, 3, 2];
+const ARCADE_IDLE_CLOSE_MS = 30_000;
+const SLIDE_GRACE = 0.45;
 
 const PILOTS = [
   {
@@ -173,6 +175,7 @@ const state = {
   chartOffset: 0,
   autoStartPending: false,
   autoNextAt: 0,
+  lastActivityAt: 0,
   winner: null,
   draw: false,
   endReason: '',
@@ -332,10 +335,26 @@ function readSource() {
       duration: Number(media.duration) || 0,
     };
   }
+  const roomCode = media?.roomCode || '';
+  if (roomCode) {
+    // A room with no track is not practice mode. Stay on the host screen and
+    // wait for the room to start something; never invent a 120 BPM chart.
+    return {
+      mode: 'room',
+      key: `room:${roomCode}:idle`,
+      roomCode,
+      provider: '',
+      title: 'Waiting for a track',
+      playing: false,
+      time: 0,
+      duration: 0,
+      idle: true,
+    };
+  }
   return {
     mode: 'practice',
     key: 'practice',
-    roomCode: media?.roomCode || '',
+    roomCode: '',
     provider: '',
     title: 'Practice',
     playing: true,
@@ -353,6 +372,7 @@ const chartCache = new Map();
 
 function sourceLabel() {
   if (state.mode === 'practice') return 'Practice mode · 120 BPM';
+  if (state.mode === 'room' && state.sourceTitle === 'Waiting for a track') return 'Waiting for a track';
   if (!state.sourcePlaying) return 'Music paused · start the room track, then reopen';
   if (state.beatmapState === 'loading') return `Reading the beat · ${state.sourceTitle}`;
   if (state.beatmapState === 'ready' && state.beatmap) return `Mapped · ${state.sourceTitle}`;
@@ -364,6 +384,7 @@ function sourceLabel() {
 function refreshReadyUI() {
   if (state.phase !== 'ready' || !el.overlay) return;
 
+  const idle = state.mode === 'room' && state.sourceTitle === 'Waiting for a track';
   const loading = state.mode === 'room' && state.beatmapState === 'loading';
   const mapped = state.mode === 'room' && state.beatmapState === 'ready' && Boolean(state.beatmap);
   const failed = state.mode === 'room' && state.beatmapState === 'failed';
@@ -371,27 +392,43 @@ function refreshReadyUI() {
   const canPlay = state.mode === 'practice' || state.sourcePlaying;
   const hasPlayers = players.some((player) => player.joined);
 
-  el.overlayKicker.textContent = loading ? 'Building beatmap' : '0–4 local · unlimited phones';
-  el.overlayTitle.textContent = loading ? 'Reading the track.' : hasPlayers ? 'Match the zone.' : 'Waiting for a pilot.';
-  el.overlayCopy.textContent = loading
-    ? 'Listening for the beat and placing notes on the hits. The first read takes a few seconds.'
-    : !hasPlayers
-      ? 'Press A/D, ←/→, F/G or J/L on this keyboard, or scan the code to join from a phone. The host can just watch.'
-      : mapped
-        ? 'Mapped to the track — notes land on the analysed hits. Each pilot has five zones: far left, left, centre, right and far right.'
-        : unsupported
-          ? 'Mapped charts are SoundCloud-only for now. YouTube tracks use the estimated beat grid — tap T to sync.'
-          : failed
-            ? 'This track could not be mapped, so notes follow an estimated beat grid. Tap T to sync.'
-            : !state.sourcePlaying && state.mode === 'room'
-              ? 'The room track is paused. Start it in the room, then come back.'
-              : 'Notes ride the beat from the center. Steer your ship across five zones and be in the matching one before they land.';
+  el.overlayKicker.textContent = idle
+    ? 'Waiting for a track'
+    : loading
+      ? 'Building beatmap'
+      : '0–4 local · unlimited phones';
+  el.overlayTitle.textContent = idle
+    ? 'No track yet.'
+    : loading
+      ? 'Reading the track.'
+      : hasPlayers ? 'Match the zone.' : 'Waiting for a pilot.';
+  el.overlayCopy.textContent = idle
+    ? 'Add a song to the room. The arcade will start reading it automatically.'
+    : loading
+      ? 'Listening for the beat and placing notes on the hits. The first read takes a few seconds.'
+      : !hasPlayers
+        ? 'Press A/D, ←/→, F/G or J/L on this keyboard, or scan the code to join from a phone. The host can just watch.'
+        : mapped
+          ? 'Mapped to the track — notes land on the analysed hits. Each pilot has five zones: far left, left, centre, right and far right.'
+          : unsupported
+            ? 'Mapped charts are SoundCloud-only for now. YouTube tracks use the estimated beat grid — tap T to sync.'
+            : failed
+              ? 'This track could not be mapped, so notes follow an estimated beat grid. Tap T to sync.'
+              : !state.sourcePlaying && state.mode === 'room'
+                ? 'The room track is paused. Start it in the room, then come back.'
+                : 'Notes ride the beat from the center. Steer your ship across five zones and be in the matching one before they land.';
 
-  el.start.disabled = !canPlay || loading || !hasPlayers;
-  el.start.textContent = loading ? 'Reading the track…' : hasPlayers ? 'Start round' : 'Join a pilot';
-  el.overlaySmall.textContent = loading
-    ? 'The first read can take a few seconds'
-    : 'A/D · ←/→ · F/G · J/L to steer · P pause';
+  el.start.disabled = !canPlay || loading || idle || !hasPlayers;
+  el.start.textContent = idle
+    ? 'Waiting for a track'
+    : loading
+      ? 'Reading the track…'
+      : hasPlayers ? 'Start round' : 'Join a pilot';
+  el.overlaySmall.textContent = idle
+    ? 'The arcade stays open for the next room track'
+    : loading
+      ? 'The first read can take a few seconds'
+      : 'A/D · ←/→ · F/G · J/L to steer · P pause';
 
   el.sync.hidden = !(state.mode === 'room' && state.sourcePlaying && !loading);
   el.source.hidden = false;
@@ -471,7 +508,8 @@ function requestBeatmap(source) {
       state.beatmapState = 'ready';
       state.beatmapError = '';
       refreshReadyUI();
-      announce(`Beatmap ready: ${chart.onsets.length} hits.`);
+      const holdCount = chart.onsets.filter((onset) => Number(onset?.[6]) > 0).length;
+      announce(`Beatmap ready: ${chart.onsets.length} hits${holdCount > 0 ? `, ${holdCount} holds` : ''}.`);
     })
     .catch((error) => {
       if (state.beatmapAbort !== controller || state.sourceKey !== source.key) return;
@@ -546,6 +584,35 @@ function zonesForHit(event, drive, tapMode) {
   }
 }
 
+function buildSlideZones(start, direction, duration) {
+  if (!direction) return null;
+  // Keep slides away from the two outermost lanes. On phones those lanes sit
+  // at the screen edge, where a horizontal drag can collide with the OS back
+  // gesture.
+  const minZone = 1;
+  const maxZone = ZONE_COUNT - 2;
+  const origin = clamp(start, minZone, maxZone);
+  let dir = direction;
+  if ((origin <= minZone && dir < 0) || (origin >= maxZone && dir > 0)) dir = -dir;
+  const zones = [origin];
+  const segments = duration >= 1.3 ? 4 : 3;
+  let current = origin;
+  for (let i = 0; i < segments; i += 1) {
+    const step = i === segments - 1 ? -dir : dir;
+    let next = clamp(current + step, minZone, maxZone);
+    if (next === current) next = clamp(current - step, minZone, maxZone);
+    if (next === current) break;
+    zones.push(next);
+    current = next;
+  }
+  // Finish with a short vertical segment so the last motion is a hold, not a
+  // sideways swipe near an edge.
+  if (zones.length >= 2 && zones[zones.length - 1] !== zones[zones.length - 2]) {
+    zones.push(zones[zones.length - 1]);
+  }
+  return zones.length >= 2 ? zones : null;
+}
+
 function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart + MAPPED_LEAD) {
   const joined = players.filter((player) => player.joined);
   if (!joined.length || !chart || !Array.isArray(chart.onsets)) return [];
@@ -565,6 +632,8 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
 
     const lowBand = Number(onset[2]) || 0;
     const highBand = Number(onset[3]) || 0;
+    const holdDuration = Math.max(0, Math.min(2.5, Number(onset[6]) || 0));
+    const slide = Math.sign(Number(onset[7]) || 0);
     const drumClass = Math.max(0, Math.min(6, Math.round(Number(onset[4]) || 0)));
     const percussive = Number.isFinite(Number(onset[5]))
       ? clamp(Number(onset[5]), 0, 1)
@@ -591,6 +660,8 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
       sectionLevel: section?.level ?? 0.5,
       sectionDensity: section?.density ?? 0.5,
       sectionLabel: section?.label || 'verse',
+      duration: holdDuration >= 0.4 ? holdDuration : 0,
+      slide: holdDuration >= 0.4 ? slide : 0,
       fill: false,
     });
   }
@@ -670,20 +741,30 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
   // chorus can reach eighth-note density without becoming unreadable.
   const selected = [];
   for (const event of filled) {
+    const labelDrive = event.sectionLabel === 'peak'
+      ? 0.86
+      : event.sectionLabel === 'groove'
+        ? 0.68
+        : event.sectionLabel === 'build'
+          ? 0.56
+          : event.sectionLabel === 'break' || event.sectionLabel === 'intro' || event.sectionLabel === 'outro'
+            ? 0.26
+            : 0.44;
     const drive = Math.max(
       event.level,
-      event.sectionLevel * 0.65 + event.sectionDensity * 0.35,
+      labelDrive,
+      event.sectionLevel * 0.6 + event.sectionDensity * 0.4,
     );
     const gap = event.fill
-      ? 0.72
-      : drive < 0.3
-        ? 0.66
-        : drive < 0.46
-          ? 0.5
-          : drive < 0.62
-            ? 0.38
-            : drive < 0.78
-              ? 0.3
+      ? (event.sectionLabel === 'break' || event.sectionLabel === 'intro' || event.sectionLabel === 'outro' ? 0.9 : 0.72)
+      : drive < 0.28
+        ? 0.8
+        : drive < 0.42
+          ? 0.6
+          : drive < 0.58
+            ? 0.44
+            : drive < 0.74
+              ? 0.34
               : 0.24;
 
     if (selected.length && event.time - selected[selected.length - 1].time < gap) continue;
@@ -696,16 +777,44 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
     selected.push(event);
   }
 
+  // Holds are sparse and musical. Keep them even when the normal density
+  // filter would skip that instant; if a nearby normal note already exists,
+  // turn that note into the hold instead of stacking two notes.
+  for (const hold of filled) {
+    if (!hold.duration || selected.includes(hold)) continue;
+    const conflict = selected.find((event) => Math.abs(event.time - hold.time) < 0.16);
+    if (conflict) {
+      if (!conflict.duration || hold.duration > conflict.duration) {
+        conflict.duration = hold.duration;
+        conflict.slide = hold.slide || 0;
+      }
+      continue;
+    }
+    selected.push(hold);
+  }
+  selected.sort((a, b) => a.time - b.time);
+
   const lastTime = new Map();
   const lastZone = new Map();
+  const busyUntil = new Map();
   const zoneCursor = new Map(joined.map((player) => [player.index, player.index % 8]));
   const notes = [];
   let cursor = 0;
 
   for (const event of selected) {
+    const labelDrive = event.sectionLabel === 'peak'
+      ? 0.86
+      : event.sectionLabel === 'groove'
+        ? 0.68
+        : event.sectionLabel === 'build'
+          ? 0.56
+          : event.sectionLabel === 'break' || event.sectionLabel === 'intro' || event.sectionLabel === 'outro'
+            ? 0.26
+            : 0.44;
     const drive = Math.max(
       event.level,
-      event.sectionLevel * 0.65 + event.sectionDensity * 0.35,
+      labelDrive,
+      event.sectionLevel * 0.6 + event.sectionDensity * 0.4,
     );
     const peak = event.sectionLabel === 'peak' || drive > 0.86;
     const chord = joined.length > 1 && peak ? (drive > 0.93 && joined.length > 2 ? 3 : 2) : 1;
@@ -719,6 +828,7 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
     for (let attempt = 0; attempt < joined.length && assigned < chord; attempt += 1) {
       const player = joined[(cursor + attempt) % joined.length];
       const previousTime = lastTime.get(player.index) ?? -Infinity;
+      if (event.time < (busyUntil.get(player.index) ?? -Infinity)) continue;
       const tapMode = player.inputMode === 'tap';
       const neededGap = tapMode ? (drive > 0.7 ? TAP_NOTE_GAP : 0.22) : playerGap;
       if (event.time - previousTime < neededGap) continue;
@@ -736,14 +846,37 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
         }
       }
       if (!tapMode) zone = humanZone(zone, previousZone, previousTime, event.time);
+      if (event.slide && event.duration > 0.2) {
+        zone = clamp(zone, 1, ZONE_COUNT - 2);
+      }
+      const slideZones = event.slide && event.duration > 0.2
+        ? buildSlideZones(zone, event.slide, event.duration)
+        : null;
       zoneCursor.set(player.index, nextCursor);
       lastZone.set(player.index, zone);
       lastTime.set(player.index, event.time);
 
+      if (event.duration > 0.2) {
+        // A hold/slide owns this thumb. Leave a little air before and after
+        // so two-thumb phone charts do not stack taps around it.
+        busyUntil.set(player.index, event.time + event.duration + 0.3);
+        for (let i = notes.length - 1; i >= 0; i -= 1) {
+          const previous = notes[i];
+          if (previous.pilot === player.index
+            && !previous.duration
+            && previous.time > event.time - 0.35) {
+            notes.splice(i, 1);
+          }
+        }
+      }
+
       notes.push({
         pilot: player.index,
         zone,
+        slideZones,
+        slideIndex: 0,
         time: event.time,
+        duration: event.duration || 0,
         judged: false,
         missed: false,
         fade: 0,
@@ -754,7 +887,108 @@ function buildMappedNotes(chart, windowStart, windowEnd, fromTime = windowStart 
     if (assigned > 0) cursor = (cursor + assigned) % joined.length;
   }
 
-  return notes;
+  return fillTapPeakNotes(notes, chart, lower, windowEnd);
+}
+
+/**
+ * Phone charts can carry denser peaks than slide charts because taps do not
+ * need travel time. The drum transcription is bursty (kick+hat clusters,
+ * then a gap), so the normal event selection lands around 2 notes/second in
+ * a chorus. Top up only tap players in peak/groove/build sections until
+ * they reach a comfortable 3 notes/second, filling the largest gaps first.
+ */
+function fillTapPeakNotes(notes, chart, from, to) {
+  const tapPlayers = players.filter((player) => player.joined && player.inputMode === 'tap');
+  const sections = Array.isArray(chart?.sections) ? chart.sections : [];
+  if (tapPlayers.length === 0 || sections.length === 0) return notes;
+
+  for (const player of tapPlayers) {
+    const own = notes
+      .filter((note) => note.pilot === player.index)
+      .sort((a, b) => a.time - b.time);
+    const additions = [];
+
+    for (const section of sections) {
+      const rate = section.label === 'peak'
+        ? 3
+        : section.label === 'groove'
+          ? 2.7
+          : section.label === 'build'
+            ? 2.5
+            : 0;
+      if (!rate) continue;
+
+      const start = Math.max(section.start, from);
+      const end = Math.min(section.end, to);
+      if (end - start < 1) continue;
+
+      const inSection = own.filter((note) => note.time >= start && note.time < end);
+      const desired = Math.ceil((end - start) * rate);
+      let need = desired - inSection.length;
+      if (need <= 0) continue;
+
+      const holdGuards = own
+        .filter((note) => note.duration > 0.2)
+        .map((note) => ({ from: note.time - 0.35, to: note.time + note.duration + 0.3 }));
+      const anchors = [];
+      if (inSection.length === 0) {
+        anchors.push({ time: start, zone: 2 });
+        anchors.push({ time: end, zone: 2 });
+      } else {
+        anchors.push({ time: start, zone: inSection[0].zone });
+        for (const note of inSection) anchors.push({ time: note.time, zone: note.zone });
+        anchors.push({ time: end, zone: inSection[inSection.length - 1].zone });
+      }
+
+      let guard = 0;
+      while (need > 0 && guard < 96) {
+        guard += 1;
+        let bestIndex = -1;
+        let bestGap = 0;
+        for (let index = 1; index < anchors.length; index += 1) {
+          const gap = anchors[index].time - anchors[index - 1].time;
+          if (gap <= bestGap) continue;
+          const time = anchors[index - 1].time + gap / 2;
+          if (gap / 2 < TAP_NOTE_GAP) continue;
+          if (holdGuards.some((block) => time > block.from && time < block.to)) continue;
+          bestGap = gap;
+          bestIndex = index;
+        }
+        if (bestIndex < 0 || bestGap < 0.3) break;
+
+        const left = anchors[bestIndex - 1];
+        const right = anchors[bestIndex];
+        const time = left.time + (right.time - left.time) / 2;
+        let zone = (left.zone + 2) % ZONE_COUNT;
+        if (zone === left.zone) zone = (zone + 1) % ZONE_COUNT;
+        additions.push({
+          pilot: player.index,
+          zone,
+          time,
+          judged: false,
+          missed: false,
+          fade: 0,
+        });
+        anchors.splice(bestIndex, 0, { time, zone });
+        need -= 1;
+      }
+    }
+
+    notes.push(...additions);
+  }
+
+  return notes.sort((a, b) => a.time - b.time || a.pilot - b.pilot);
+}
+
+function mergeNoteLists(existing, rebuilt) {
+  const map = new Map();
+  const keyFor = (note) => `${note.pilot}:${Number(note.time).toFixed(2)}`;
+  for (const note of existing) map.set(keyFor(note), note);
+  for (const note of rebuilt) {
+    const key = keyFor(note);
+    if (!map.has(key)) map.set(key, note);
+  }
+  return [...map.values()].sort((a, b) => a.time - b.time || a.pilot - b.pilot);
 }
 
 function isLocalHost() {
@@ -843,6 +1077,7 @@ function addRemotePlayer(payload) {
       joined: true,
       online: true,
       remote: true,
+      pointerDown: false,
       lastInputSeq: 0,
       inputMode: payload.mode === 'tap' ? 'tap' : 'slide',
       lastJudge: null,
@@ -891,6 +1126,7 @@ function markRemotePlayer(id, connected) {
     player.online = false;
     player.joined = false;
     player.combo = 0;
+    player.pointerDown = false;
     layoutPlayers();
     renderRoster();
     if (state.phase === 'ready') refreshReadyUI();
@@ -923,20 +1159,28 @@ function sendArcadeState(force = false) {
   const payload = {
     phase: state.phase,
     title: state.mode === 'practice' ? 'Practice' : state.sourceTitle,
+    beatmapState: state.beatmapState,
+    sourcePlaying: state.sourcePlaying,
+    sourceIdle: state.mode === 'room' && state.sourceTitle === 'Waiting for a track',
     wrap: false,
     players: remotes.map((player) => {
       const next = player.joined ? nextByPilot.get(player.index) : null;
       const tapNotes = player.inputMode === 'tap' && state.phase === 'playing'
         ? state.notes
             .filter((note) => note.pilot === player.index
-              && !note.judged && !note.missed && !note.ignored
-              && note.time >= current - 0.05 && note.time <= current + 2.25)
+              && !note.missed && !note.ignored
+              && ((!note.judged && note.time >= current - 0.05 && note.time <= current + 2.25)
+                || note.holdActive))
             .sort((a, b) => a.time - b.time)
             .slice(0, 10)
             .map((note) => ({
               key: note.time,
               zone: note.zone,
               in: Math.max(0, note.time - current),
+              duration: note.duration || 0,
+              slideZones: Array.isArray(note.slideZones) ? note.slideZones : null,
+              active: Boolean(note.holdActive),
+              left: note.holdActive ? Math.max(0, note.holdEnd - current) : 0,
             }))
         : [];
       return {
@@ -947,10 +1191,17 @@ function sendArcadeState(force = false) {
         combo: player.combo,
         online: player.online,
         mode: player.inputMode,
-        canStart: state.phase === 'ready' && firstActive?.id === player.id,
+        canStart: state.phase === 'ready'
+          && firstActive?.id === player.id
+          && !state.beatmapState.includes('loading')
+          && (state.mode === 'practice' || state.sourcePlaying),
         seq: player.lastInputSeq || 0,
         notes: tapNotes,
-        next: next ? { zone: next.zone, in: Math.max(0, next.time - current) } : null,
+        next: next ? {
+          zone: next.zone,
+          slideZones: Array.isArray(next.slideZones) ? next.slideZones : null,
+          in: Math.max(0, next.time - current),
+        } : null,
         judge: player.lastJudge && current - player.lastJudge.at < 1.1 ? player.lastJudge : null,
       };
     }),
@@ -978,13 +1229,18 @@ function connectArcadeSocket() {
 
   socket.on('arcade:controller', (payload) => {
     if (!payload?.id) return;
-    if (payload.connected) addRemotePlayer(payload);
-    else markRemotePlayer(payload.id, false);
+    if (payload.connected) {
+      noteArcadeActivity();
+      addRemotePlayer(payload);
+    } else {
+      markRemotePlayer(payload.id, false);
+    }
   });
 
   socket.on('arcade:input', (payload) => {
     const player = players.find((entry) => entry.remote && entry.id === payload?.id);
     if (!player || !player.joined) return;
+    noteArcadeActivity();
     const direction = payload.direction === -1 ? -1 : payload.direction === 1 ? 1 : 0;
     const seq = Number(payload.seq) || 0;
     if (seq) player.lastInputSeq = Math.max(player.lastInputSeq || 0, seq);
@@ -993,9 +1249,22 @@ function connectArcadeSocket() {
     movePilot(player.index, direction);
   });
 
+  socket.on('arcade:pointer', (payload) => {
+    const player = players.find((entry) => entry.remote && entry.id === payload?.id);
+    if (!player || !player.joined) return;
+    const zone = Number(payload.zone);
+    if (!Number.isInteger(zone) || zone < 0 || zone > ZONE_COUNT - 1) return;
+    noteArcadeActivity();
+    player.zone = zone;
+    player.pointerDown = Boolean(payload.down);
+    player.zoneMovedAt = currentTime();
+    sendArcadeState();
+  });
+
   socket.on('arcade:tap', (payload) => {
     const player = players.find((entry) => entry.remote && entry.id === payload?.id);
     if (!player || !player.joined) return;
+    noteArcadeActivity();
     const zone = Number(payload.zone);
     if (!Number.isInteger(zone) || zone < 0 || zone > ZONE_COUNT - 1) return;
     const seq = Number(payload.seq) || 0;
@@ -1011,6 +1280,7 @@ function connectArcadeSocket() {
   socket.on('arcade:start', (payload) => {
     const player = players.find((entry) => entry.remote && entry.id === payload?.id);
     if (!player || !player.joined) return;
+    noteArcadeActivity();
     const firstActive = players.find((entry) => entry.joined);
     if (!firstActive || firstActive.id !== player.id) return;
     if (state.phase !== 'ready') return;
@@ -1292,10 +1562,15 @@ function showOverlay(mode) {
   setSource(readSource());
 }
 
+function noteArcadeActivity() {
+  if (state.open) state.lastActivityAt = performance.now();
+}
+
 function openArcade() {
   if (state.open) return;
 
   state.open = true;
+  state.lastActivityAt = performance.now();
   state.previousFocus = document.activeElement;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   state.last = 0;
@@ -1682,6 +1957,33 @@ function missNote(note) {
   sendArcadeState();
 }
 
+function breakHold(note, player) {
+  note.holdBroken = true;
+  note.holdActive = false;
+  note.fade = 0.24;
+  player.combo = 0;
+  player.lastJudge = { text: 'BROKEN', at: currentTime() };
+  addEffect({
+    type: 'judge',
+    pilot: note.pilot,
+    zone: Array.isArray(note.slideZones) ? note.slideZones[note.slideZones.length - 1] : note.zone,
+    text: 'BROKEN',
+    rgb: '140, 138, 148',
+    life: 0.6,
+  });
+  renderRoster();
+  sendArcadeState();
+}
+
+function startHold(note) {
+  if (!(note.duration > 0.2)) return;
+  note.holdActive = true;
+  note.holdEnd = note.time + note.duration;
+  note.holdBroken = false;
+  note.slideIndex = 0;
+  note.fade = 1;
+}
+
 function judgeNote(note) {
   if (note.judged || note.missed || note.ignored) return;
 
@@ -1698,6 +2000,7 @@ function judgeNote(note) {
 
   note.judged = true;
   note.fade = 0.24;
+  startHold(note);
 
   const settled = note.time - player.zoneMovedAt >= ZONE_SETTLE;
   player.lastJudge = { text: settled ? 'PERFECT' : 'GOOD', at: note.time };
@@ -1770,6 +2073,7 @@ function judgeTapNote(note, player, delta) {
   if (note.judged || note.missed || note.ignored) return;
   note.judged = true;
   note.fade = 0.24;
+  startHold(note);
 
   const perfect = delta <= 0.08;
   player.lastJudge = { text: perfect ? 'PERFECT' : 'GOOD', at: note.time };
@@ -1791,6 +2095,7 @@ function judgeTapNote(note, player, delta) {
 
 function handleRemoteTap(player, zone) {
   player.zone = zone;
+  player.pointerDown = true;
   player.zoneMovedAt = currentTime();
   renderRoster();
 
@@ -1827,16 +2132,24 @@ function update(dt) {
     state.musicTime = source.time;
 
     if (Math.abs(state.musicTime - previousTime) > 1.5) {
-      state.notes = [];
       state.effects = [];
       if (state.mapped) {
-        state.notes = buildMappedNotes(
+        // A seek or a transient widget-time jump should not blank the phone.
+        // Keep future/active notes, rebuild the missing window, and merge.
+        const keepUntil = state.musicTime - 0.35;
+        const kept = state.notes.filter((note) => note.holdActive
+          || note.judged
+          || note.missed
+          || note.time >= keepUntil);
+        const rebuilt = buildMappedNotes(
           state.beatmap,
           state.roundStart,
           state.roundEnd,
           state.musicTime + MAPPED_LEAD,
         );
+        state.notes = mergeNoteLists(kept, rebuilt);
       } else {
+        state.notes = [];
         state.nextBeat = Math.max(
           0,
           Math.ceil((state.musicTime + LEAD_IN - state.beatPhase) / state.spb) - 1,
@@ -1871,7 +2184,69 @@ function update(dt) {
         judgeNote(note);
       }
     }
-    if (note.fade > 0) note.fade = Math.max(0, note.fade - dt);
+
+    if (note.holdActive) {
+      const player = players[note.pilot];
+      const slidePath = Array.isArray(note.slideZones) ? note.slideZones : null;
+      const slideMode = Boolean(slidePath && slidePath.length > 1);
+      let inAllowedZone = player?.zone === note.zone;
+      if (slideMode) {
+        // Follow the zigzag in order: reaching the next waypoint advances the
+        // slide. Early/late movement is fine; skipping a turn is not.
+        let index = note.slideIndex || 0;
+        while (index < slidePath.length - 1 && player?.zone === slidePath[index + 1]) {
+          index += 1;
+        }
+        // A fast thumb can skip one waypoint between pointer samples; accept
+        // that single skip but not a jump to the end.
+        if (index + 2 < slidePath.length && player?.zone === slidePath[index + 2]) {
+          index += 2;
+        }
+        note.slideIndex = index;
+        inAllowedZone = true;
+        // A phone slide is a hold-and-drag gesture. Lifting the thumb early
+        // breaks it.
+        if (player?.inputMode === 'tap' && !player?.pointerDown) inAllowedZone = false;
+      }
+      if (!player?.joined) {
+        note.holdActive = false;
+        note.ignored = true;
+      } else if (!note.holdBroken && !inAllowedZone) {
+        breakHold(note, player);
+      } else if (current >= note.holdEnd) {
+        const goal = slideMode ? slidePath[slidePath.length - 1] : note.zone;
+        const reached = slideMode
+          ? (note.slideIndex || 0) >= slidePath.length - 1
+          : player.zone === goal;
+        const graceEnd = note.holdEnd + (slideMode ? SLIDE_GRACE : 0);
+        if (!reached && current < graceEnd) {
+          // Give a thumb a beat to finish the last turn of a zigzag.
+        } else if (!reached) {
+          breakHold(note, player);
+        } else {
+          note.holdActive = false;
+          note.fade = 0.3;
+          if (!note.holdBroken) {
+            const bonus = Math.round(120 + note.duration * 90);
+            player.score += bonus;
+            player.lastJudge = { text: `HOLD +${bonus}`, at: note.holdEnd };
+            addEffect({
+              type: 'judge',
+              pilot: note.pilot,
+              zone: goal,
+              text: slideMode ? 'SLIDE' : 'HOLD',
+              rgb: player.rgb,
+              life: 0.8,
+            });
+            renderRoster();
+          }
+          sendArcadeState();
+        }
+      }
+    }
+
+    if (note.holdActive) note.fade = 1;
+    else if (note.fade > 0) note.fade = Math.max(0, note.fade - dt);
   }
 
   for (const effect of state.effects) effect.life -= dt;
@@ -2008,7 +2383,8 @@ function drawNotes(current) {
     if (progress < 0) continue;
 
     let alpha = 1;
-    if (note.judged) alpha = Math.max(0, note.fade / 0.24);
+    if (note.holdActive) alpha = 1;
+    else if (note.judged) alpha = Math.max(0, note.fade / 0.24);
     else if (note.missed) alpha = Math.max(0, note.fade / 0.28);
     if (alpha <= 0) continue;
 
@@ -2016,6 +2392,74 @@ function drawNotes(current) {
     const x = CENTER.x + Math.cos(angle) * radius;
     const y = CENTER.y + Math.sin(angle) * radius;
     const size = 9 + 3 * Math.sin(Math.min(progress, 1) * Math.PI);
+
+    const slidePath = Array.isArray(note.slideZones) ? note.slideZones : null;
+    let endX = x;
+    let endY = y;
+    if (slidePath && slidePath.length > 1) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `rgba(${player.rgb}, ${note.holdActive ? 0.9 : 0.45})`;
+      ctx.lineWidth = note.holdActive ? 7 : 5;
+      ctx.shadowColor = `rgba(${player.rgb}, 0.7)`;
+      ctx.shadowBlur = note.holdActive ? 18 : 8;
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < slidePath.length; i += 1) {
+        const angleAt = player.zoneAngles[slidePath[i]];
+        if (angleAt === undefined) continue;
+        const at = note.time + (note.duration * i) / (slidePath.length - 1);
+        const progressAt = 1 - (at - current) / NOTE_APPROACH;
+        if (progressAt < 0) continue;
+        const radiusAt = CORE_RADIUS + (RING_RADIUS - CORE_RADIUS) * clamp(progressAt, 0, 1.16);
+        const px = CENTER.x + Math.cos(angleAt) * radiusAt;
+        const py = CENTER.y + Math.sin(angleAt) * radiusAt;
+        if (!started) {
+          ctx.moveTo(px, py);
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+        endX = px;
+        endY = py;
+      }
+      if (started) ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(endX, endY, note.holdActive ? 6 : 4.5, 0, TAU);
+      ctx.fillStyle = `rgba(${player.rgb}, 0.7)`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(${player.rgb}, 0.95)`;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (!slidePath && note.duration > 0.2) {
+      const tailProgress = 1 - (note.time + note.duration - current) / NOTE_APPROACH;
+      if (tailProgress >= 0) {
+        const tailRadius = CORE_RADIUS + (RING_RADIUS - CORE_RADIUS) * clamp(tailProgress, 0, 1.16);
+        const tailX = CENTER.x + Math.cos(angle) * tailRadius;
+        const tailY = CENTER.y + Math.sin(angle) * tailRadius;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = `rgba(${player.rgb}, ${note.holdActive ? 0.9 : 0.5})`;
+        ctx.lineWidth = note.holdActive ? 9 : 6;
+        ctx.shadowColor = `rgba(${player.rgb}, 0.7)`;
+        ctx.shadowBlur = note.holdActive ? 18 : 9;
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(tailX, tailY, note.holdActive ? 4.5 : 3.5, 0, TAU);
+        ctx.fillStyle = `rgba(${player.rgb}, 0.85)`;
+        ctx.fill();
+        ctx.restore();
+      }
+    }
 
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -2251,6 +2695,18 @@ function frame(now) {
     startRound();
   }
 
+  // A room host screen should not linger over the room forever. Close it
+  // once nothing has happened for 30s and no remote controller is still
+  // connected. Local pilots do not block this: leaving the keyboard idle is
+  // exactly the "no activity" case.
+  if (state.sourceRoomCode
+    && state.lastActivityAt
+    && now - state.lastActivityAt > ARCADE_IDLE_CLOSE_MS
+    && !players.some((player) => player.remote && player.online)) {
+    closeArcade();
+    return;
+  }
+
   if (state.phase === 'ready' && now - state.readyPollAt > 500) {
     state.readyPollAt = now;
     setSource(readSource());
@@ -2280,6 +2736,8 @@ el.close.addEventListener('click', closeArcade);
 el.start.addEventListener('click', startOrResume);
 el.tap.addEventListener('click', recordTap);
 
+el.arcade.addEventListener('pointerdown', noteArcadeActivity, { passive: true });
+
 el.arcade.addEventListener('click', (event) => {
   if (event.target === el.arcade) closeArcade();
 });
@@ -2302,6 +2760,8 @@ window.addEventListener('keydown', (event) => {
     }
     return;
   }
+
+  noteArcadeActivity();
 
   const move = keyToMove.get(event.code);
   if (move) {
@@ -2376,5 +2836,23 @@ document.addEventListener('visibilitychange', () => {
 
 
 window.KateboxArcade = { open: openArcade };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 

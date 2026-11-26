@@ -24,7 +24,6 @@ const els = {
   roomIdentity: $('.room-identity'),
   headerRight: $('.room-header-right'),
   presence: $('#presence'),
-  shareBtn: $('#share-btn'),
   main: $('#room-main'),
   hostBanner: $('#host-banner'),
   hostBannerName: $('#host-banner-name'),
@@ -41,6 +40,8 @@ const els = {
   soundBtn: $('#sound-btn'),
   playBtn: $('#play-btn'),
   muteBtn: $('#mute-btn'),
+  volumeControl: $('#volume-control'),
+  volumeSlider: $('#volume-slider'),
   skipBtn: $('#skip-btn'),
   nowTitle: $('#now-title'),
   nowSub: $('#now-sub'),
@@ -110,6 +111,12 @@ let scWidget = null;
 let scReady = false;
 let scPlaying = false;
 let scMuted = true;
+const VOLUME_KEY = 'katebox:volume';
+const storedVolume = localStorage.getItem(VOLUME_KEY);
+const parsedVolume = storedVolume === null ? 1 : Number(storedVolume);
+let mediaVolume = Number.isFinite(parsedVolume)
+  ? Math.max(0, Math.min(1, parsedVolume))
+  : 1;
 let scPosition = 0;
 let scPositionAt = performance.now();
 let scDuration = 0;
@@ -276,9 +283,19 @@ function currentMediaKey() {
   return '';
 }
 
-function setSoundCloudPosition(value) {
-  scPosition = Math.max(0, Number(value) || 0);
+function setSoundCloudPosition(value, force = false) {
+  const next = Math.max(0, Number(value) || 0);
+  if (!force && scPlaying) {
+    const current = scPosition + (performance.now() - scPositionAt) / 1000;
+    // PLAY_PROGRESS can arrive with a stale position while the widget is
+    // buffering. Ignore those outliers; real seeks go through mediaSeek()
+    // or onSoundCloudSeek(), which force the update.
+    if (next < current - 1.0) return false;
+    if (next > current + 4.0) return false;
+  }
+  scPosition = next;
   scPositionAt = performance.now();
+  return true;
 }
 
 function mediaTime() {
@@ -324,6 +341,29 @@ function mediaState() {
   }
 }
 
+function volumePercent() {
+  return Math.round(Math.max(0, Math.min(1, mediaVolume)) * 100);
+}
+
+function saveVolume() {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(mediaVolume));
+  } catch {
+    // Storage can be unavailable in private mode.
+  }
+}
+
+function setVolumeControlVisible(visible) {
+  if (els.volumeControl) els.volumeControl.hidden = !visible;
+  if (els.muteBtn) els.muteBtn.hidden = !visible;
+}
+
+function updateVolumeControl() {
+  if (!els.volumeSlider) return;
+  els.volumeSlider.value = String(volumePercent());
+  els.volumeSlider.style.setProperty('--volume-fill', `${volumePercent()}%`);
+}
+
 function mediaMuted() {
   if (isSoundCloudMedia()) return scMuted;
   if (!playerReady || !player) return true;
@@ -336,17 +376,24 @@ function mediaMuted() {
 
 function mediaSetMuted(muted) {
   const value = Boolean(muted);
+  // Clicking unmute when the slider is at zero should restore an audible
+  // level instead of silently staying silent.
+  if (!value && mediaVolume <= 0) {
+    mediaVolume = 1;
+    saveVolume();
+  }
   pendingAudible = !value;
 
   if (isSoundCloudMedia()) {
     scMuted = value;
     if (scReady && scWidget) {
       try {
-        scWidget.setVolume(value ? 0 : 100);
+        scWidget.setVolume(value ? 0 : volumePercent());
       } catch {
         // The widget may still be loading.
       }
     }
+    updateVolumeControl();
     updatePlayerChrome();
     return;
   }
@@ -357,11 +404,43 @@ function mediaSetMuted(muted) {
       player.mute();
     } else {
       player.unMute();
-      player.setVolume(100);
+      player.setVolume(volumePercent());
     }
   } catch {
     return;
   }
+  updateVolumeControl();
+  updatePlayerChrome();
+}
+
+function mediaSetVolume(level) {
+  mediaVolume = Math.max(0, Math.min(1, Number(level) || 0));
+  saveVolume();
+  pendingAudible = mediaVolume > 0;
+
+  if (isSoundCloudMedia()) {
+    scMuted = mediaVolume <= 0;
+    if (scReady && scWidget) {
+      try {
+        scWidget.setVolume(volumePercent());
+      } catch {
+        // The widget may still be loading.
+      }
+    }
+    updateVolumeControl();
+    updatePlayerChrome();
+    return;
+  }
+
+  if (!playerReady || !player) return;
+  try {
+    player.setVolume(volumePercent());
+    if (mediaVolume <= 0) player.mute();
+    else player.unMute();
+  } catch {
+    return;
+  }
+  updateVolumeControl();
   updatePlayerChrome();
 }
 
@@ -409,7 +488,7 @@ function mediaSeek(seconds) {
   const value = Math.max(0, Number(seconds) || 0);
   if (isSoundCloudMedia()) {
     if (!scReady || !scWidget) return;
-    setSoundCloudPosition(value);
+    setSoundCloudPosition(value, true);
     try {
       scWidget.seekTo(Math.round(value * 1000));
     } catch {
@@ -749,7 +828,7 @@ function renderNow() {
     els.nowSub.textContent = 'Add a link to get the party started.';
     els.nowEyebrow.classList.remove('is-live');
     els.progressRow.hidden = true;
-    els.muteBtn.hidden = true;
+    setVolumeControlVisible(false);
     els.playBtn.hidden = true;
     els.soundBtn.hidden = true;
     els.playerPlaceholder.classList.remove('is-hidden');
@@ -766,7 +845,7 @@ function renderNow() {
   if (!host && !room.participants.some((p) => p.isHost)) meta.push('host offline');
   els.nowSub.textContent = meta.join(' · ');
   els.progressRow.hidden = false;
-  els.muteBtn.hidden = !playerReady;
+  setVolumeControlVisible(playerReady);
   els.playBtn.hidden = !host || !playerReady;
   document.title = `${item.title} · ${room.name}`;
 }
@@ -1081,11 +1160,6 @@ function showAddError(message) {
   els.addError.hidden = false;
 }
 
-els.shareBtn.addEventListener('click', async () => {
-  const ok = await copyText(roomInviteUrl());
-  toast(ok ? 'Invite link copied. Send it to your friends.' : 'Could not copy — the link is in your address bar.', { error: !ok });
-});
-
 els.codeChip.addEventListener('click', async () => {
   const ok = await copyText(room?.code || code);
   toast(ok ? 'Room code copied.' : 'Could not copy the room code.', { error: !ok });
@@ -1174,6 +1248,13 @@ els.muteBtn.addEventListener('click', () => {
   if (!playerReady) return;
   mediaSetMuted(!mediaMuted());
 });
+
+if (els.volumeSlider) {
+  els.volumeSlider.addEventListener('input', () => {
+    mediaSetVolume(Number(els.volumeSlider.value) / 100);
+  });
+  updateVolumeControl();
+}
 
 els.soundBtn.addEventListener('click', () => {
   if (!playerReady) return;
@@ -1403,7 +1484,7 @@ function createSoundCloudPlayer(item) {
   scReady = false;
   scPlaying = false;
   scMuted = !pendingAudible;
-  setSoundCloudPosition(0);
+  setSoundCloudPosition(0, true);
   scDuration = 0;
   currentSoundCloudKey = item.sourceId || item.sourceUrl;
   hasStarted = false;
@@ -1486,7 +1567,7 @@ function onSoundCloudReady(widget, initialAutoplay) {
   lastPlayState = null;
 
   try {
-    widget.setVolume(scMuted ? 0 : 100);
+    widget.setVolume(scMuted ? 0 : volumePercent());
   } catch {
     // Ignore; volume can be applied later.
   }
@@ -1495,7 +1576,7 @@ function onSoundCloudReady(widget, initialAutoplay) {
   const wantsPlay = Boolean(room?.playback?.playing || initialAutoplay);
   suppressSyncUntil = Date.now() + 1200;
 
-  setSoundCloudPosition(start);
+  setSoundCloudPosition(start, true);
   try {
     if (start > 1) widget.seekTo(Math.round(start * 1000));
     if (wantsPlay) widget.play();
@@ -1555,7 +1636,7 @@ function onSoundCloudSeek(widget) {
     widget.getPosition((value) => {
       if (mediaProvider !== 'soundcloud' || scWidget !== widget) return;
       const position = Number(value);
-      if (Number.isFinite(position)) setSoundCloudPosition(position / 1000);
+      if (Number.isFinite(position)) setSoundCloudPosition(position / 1000, true);
       updateProgress();
       if (isHost() && hasStarted) reportPlayback(scPlaying);
     });
@@ -1585,7 +1666,7 @@ function onPlayerReady() {
 
   try {
     player.mute();
-    player.setVolume(100);
+    player.setVolume(volumePercent());
     if (pendingAudible) player.unMute();
   } catch {
     // Ignore — the player is still usable.
@@ -1770,18 +1851,18 @@ function applyRemotePlayback() {
       if (pb?.playing) {
         if (!scPlaying) {
           if (Math.abs(scPosition - target) > 1.5) {
-            setSoundCloudPosition(target);
+            setSoundCloudPosition(target, true);
             scWidget.seekTo(Math.round(target * 1000));
           }
           scWidget.play();
         } else if (Math.abs(scPosition - target) > 2.5) {
-          setSoundCloudPosition(target);
+          setSoundCloudPosition(target, true);
           scWidget.seekTo(Math.round(target * 1000));
         }
       } else {
         if (scPlaying) scWidget.pause();
         if (Math.abs(scPosition - target) > 1.5) {
-          setSoundCloudPosition(target);
+          setSoundCloudPosition(target, true);
           scWidget.seekTo(Math.round(target * 1000));
         }
       }
@@ -1826,7 +1907,7 @@ function applyMutePreference() {
     if (muted !== scMuted) {
       scMuted = muted;
       try {
-        scWidget.setVolume(muted ? 0 : 100);
+        scWidget.setVolume(muted ? 0 : volumePercent());
       } catch {
         // Ignore.
       }
@@ -1840,7 +1921,7 @@ function applyMutePreference() {
     if (pendingAudible) {
       if (player.isMuted()) {
         player.unMute();
-        player.setVolume(100);
+        player.setVolume(volumePercent());
       }
     } else if (!player.isMuted()) {
       player.mute();
@@ -1875,7 +1956,7 @@ function destroyPlayer() {
   scReady = false;
   scPlaying = false;
   scMuted = true;
-  setSoundCloudPosition(0);
+  setSoundCloudPosition(0, true);
   scDuration = 0;
   scPlaybackConfirmed = false;
   scUserPauseRequested = false;
@@ -1897,7 +1978,7 @@ function destroyPlayer() {
   els.playerMount.hidden = false;
   els.playerFrame.classList.remove('is-guest', 'is-audio');
   els.playBtn.hidden = true;
-  els.muteBtn.hidden = true;
+  setVolumeControlVisible(false);
   els.soundBtn.hidden = true;
   els.progressTrack.classList.remove('is-seekable');
   els.progressTrack.setAttribute('aria-hidden', 'true');
@@ -1938,7 +2019,7 @@ function rebuildPlayer() {
 
 function updatePlayerChrome() {
   if (!room?.nowPlaying || !playerReady) {
-    els.muteBtn.hidden = true;
+    setVolumeControlVisible(false);
     els.playBtn.hidden = true;
     els.soundBtn.hidden = true;
     return;
@@ -1946,7 +2027,8 @@ function updatePlayerChrome() {
 
   const muted = mediaMuted();
   pendingAudible = !muted;
-  els.muteBtn.hidden = false;
+  setVolumeControlVisible(true);
+  updateVolumeControl();
 
   if (isHost()) {
     const playing = mediaPlaying();

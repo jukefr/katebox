@@ -154,15 +154,61 @@ function applyMode(mode) {
   }
 }
 
-function updateTapNotes(list) {
+function updateSlideVisual(entry, elapsed, originZone = entry.zone) {
+  const path = entry.slideZones;
+  if (!Array.isArray(path) || path.length < 2) {
+    entry.el.classList.remove('is-slide');
+    return;
+  }
+  const column = Math.max(1, els.notes.clientWidth) / ZONE_COUNT;
+  const rows = Math.max(12, (entry.duration / 2.2) * Math.max(1, els.notes.clientHeight) * 0.9);
+  const segments = path.length - 1;
+  const progress = clamp(elapsed, 0, 1);
+  const segment = Math.min(segments - 1, Math.max(0, Math.floor(progress * segments)));
+  const local = progress * segments - segment;
+  const points = [];
+  const startX = ((path[segment] - originZone) + (path[segment + 1] - path[segment]) * local) * column;
+  points.push(`${startX.toFixed(1)},0`);
+  for (let i = segment + 1; i <= segments; i += 1) {
+    const fraction = i / segments;
+    if (fraction < progress - 0.001) continue;
+    const x = (path[i] - originZone) * column;
+    const y = -(fraction - progress) * rows;
+    points.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+  }
+  entry.polyline.setAttribute('points', points.join(' '));
+  const last = path[segments];
+  entry.targetCircle.setAttribute('cx', ((last - originZone) * column).toFixed(1));
+  entry.targetCircle.setAttribute('cy', (-(1 - progress) * rows).toFixed(1));
+}
+
+let tapNotesEmptySince = 0;
+
+function updateTapNotes(list, forceClear = false) {
   const incoming = new Map();
   for (const note of Array.isArray(list) ? list : []) {
     if (!Number.isFinite(Number(note.zone)) || !Number.isFinite(Number(note.in))) continue;
     incoming.set(String(note.key), {
       zone: clamp(Math.round(Number(note.zone)), 0, ZONE_COUNT - 1),
+      slideZones: Array.isArray(note.slideZones)
+        ? note.slideZones.map((value) => clamp(Math.round(Number(value)), 0, ZONE_COUNT - 1))
+        : null,
       in: Math.max(0, Number(note.in)),
+      duration: Math.max(0, Number(note.duration) || 0),
+      active: Boolean(note.active),
+      left: Math.max(0, Number(note.left) || 0),
       receivedAt: performance.now(),
     });
+  }
+
+  // A host state frame can briefly arrive with no notes while it is
+  // resyncing after a widget time update. Do not blink the whole field out
+  // for that; keep the previous notes for a short grace period.
+  if (incoming.size === 0 && tapNotes.size > 0 && !forceClear) {
+    if (!tapNotesEmptySince) tapNotesEmptySince = performance.now();
+    if (performance.now() - tapNotesEmptySince < 450) return;
+  } else {
+    tapNotesEmptySince = 0;
   }
 
   for (const [key, note] of tapNotes) {
@@ -176,15 +222,46 @@ function updateTapNotes(list) {
     if (!entry) {
       const el = document.createElement('i');
       el.className = 'play-tap-note';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.classList.add('play-slide-path');
+      svg.setAttribute('width', '1');
+      svg.setAttribute('height', '1');
+      const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyline.setAttribute('fill', 'none');
+      const targetCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      targetCircle.setAttribute('r', '4');
+      svg.append(polyline, targetCircle);
+      el.appendChild(svg);
       els.notes.appendChild(el);
-      entry = { el, zone: note.zone, in: note.in, receivedAt: note.receivedAt };
+      entry = {
+        el,
+        svg,
+        polyline,
+        targetCircle,
+        zone: note.zone,
+        slideZones: note.slideZones,
+        in: note.in,
+        duration: note.duration,
+        active: note.active,
+        left: note.left,
+        receivedAt: note.receivedAt,
+      };
       tapNotes.set(key, entry);
     } else {
       entry.zone = note.zone;
+      entry.slideZones = note.slideZones;
       entry.in = note.in;
+      entry.duration = note.duration;
+      entry.active = note.active;
+      entry.left = note.left;
       entry.receivedAt = note.receivedAt;
     }
     entry.el.style.setProperty('--zone', entry.zone);
+    entry.el.dataset.slideZones = Array.isArray(entry.slideZones) ? entry.slideZones.join(',') : '';
+    entry.el.classList.toggle('is-hold', entry.duration > 0.2);
+    entry.el.classList.toggle('is-active', entry.active);
+    entry.el.classList.toggle('is-slide', Array.isArray(entry.slideZones) && entry.slideZones.length > 1);
+    updateSlideVisual(entry, 0);
   }
 }
 
@@ -273,12 +350,24 @@ function renderState(snapshot) {
   els.combo.textContent = me.combo > 1 ? `x${me.combo}` : '';
 
   const online = me.online !== false;
-  setStatus(online ? phaseStatus(snapshot.phase) : 'Reconnecting…');
+  const loading = snapshot.beatmapState === 'loading';
+  const idle = Boolean(snapshot.sourceIdle);
+  const trackPaused = !idle && snapshot.phase === 'ready' && snapshot.sourcePlaying === false;
+  els.game.classList.toggle('is-loading', loading && online);
+  setStatus(online
+    ? (idle
+      ? 'Waiting for a track'
+      : loading
+        ? 'Building map…'
+        : trackPaused
+          ? 'Track paused'
+          : phaseStatus(snapshot.phase))
+    : 'Reconnecting…');
 
   if (me.mode) applyMode(me.mode);
 
   if (els.startBtn) {
-    els.startBtn.hidden = !(snapshot.phase === 'ready' && me.canStart);
+    els.startBtn.hidden = !(snapshot.phase === 'ready' && me.canStart && !loading && !idle && !trackPaused);
   }
 
   if (playMode === 'slide') {
@@ -293,13 +382,19 @@ function renderState(snapshot) {
     renderTarget();
   } else {
     target = null;
-    updateTapNotes(snapshot.phase === 'playing' ? me.notes : []);
+    updateTapNotes(snapshot.phase === 'playing' ? me.notes : [], snapshot.phase !== 'playing');
     renderTarget();
   }
 
   if (me.judge) flashJudge(me.judge);
 
-  if (snapshot.phase === 'over') {
+  if (idle) {
+    els.note.textContent = 'Add a song to the room. The arcade will read it automatically.';
+  } else if (loading) {
+    els.note.textContent = 'Reading the track and placing notes — this can take a few seconds.';
+  } else if (trackPaused) {
+    els.note.textContent = 'Start the room track to continue.';
+  } else if (snapshot.phase === 'over') {
     els.note.textContent = `Round complete — ${me.score || 0} points.`;
   } else if (snapshot.phase === 'paused') {
     els.note.textContent = 'The host paused the game.';
@@ -336,7 +431,7 @@ function scheduleAutoRetry() {
   clearTimeout(autoRetryTimer);
   autoRetry += 1;
   if (autoRetry > 20) {
-    showError('The host screen did not open. Go back to the room and press Play again.');
+    showError('The host screen did not open. Go back to the room and press Arcade again.');
     return;
   }
   els.code.textContent = 'Waiting for the host screen…';
@@ -465,7 +560,7 @@ function startSocket() {
   socket.on('arcade:kicked', () => {
     joined = false;
     setStatus('Idle timeout');
-    els.note.textContent = 'You were inactive for 30 seconds. Go back to the room and press Play to rejoin.';
+    els.note.textContent = 'You were inactive for 30 seconds. Go back to the room and press Arcade to rejoin.';
     els.strip.classList.add('is-dead');
     clearTapNotes();
     if (els.startBtn) els.startBtn.hidden = true;
@@ -492,6 +587,47 @@ function swipeFrom(event) {
 }
 
 const Swipe = { active: false, pointerId: null, startX: 0, startY: 0 };
+const Tap = { active: false, pointerId: null, zone: -1 };
+
+function zoneFromClientX(clientX) {
+  const rect = els.strip.getBoundingClientRect();
+  const pad = 10;
+  const width = Math.max(1, rect.width - pad * 2);
+  return clamp(Math.floor(((clientX - rect.left - pad) / width) * ZONE_COUNT), 0, ZONE_COUNT - 1);
+}
+
+function sendPointer(zone, down) {
+  if (!joined || !socket) return;
+  socket.emit('arcade:pointer', { zone, down: Boolean(down) });
+}
+
+function startTapPointer(event, zone) {
+  if (!joined || !socket || playMode !== 'tap') return;
+  Tap.active = true;
+  Tap.pointerId = event.pointerId;
+  Tap.zone = zone;
+  try {
+    els.strip.setPointerCapture(event.pointerId);
+  } catch {
+    // Pointer capture is best-effort.
+  }
+  // Send the press before the tap so the host knows the thumb is down when
+  // a slide starts.
+  sendPointer(zone, true);
+  tapZone(zone);
+}
+
+function endTapPointer(event) {
+  if (!Tap.active || event.pointerId !== Tap.pointerId) return;
+  Tap.active = false;
+  sendPointer(Tap.zone, false);
+  Tap.zone = -1;
+  try {
+    els.strip.releasePointerCapture(event.pointerId);
+  } catch {
+    // Best-effort.
+  }
+}
 
 els.strip.addEventListener('pointerdown', (event) => {
   if (!joined || playMode === 'tap') return;
@@ -506,27 +642,43 @@ els.strip.addEventListener('pointerdown', (event) => {
   }
 });
 
-
 els.zones.forEach((element, index) => {
   element.addEventListener('pointerdown', (event) => {
     if (playMode !== 'tap') return;
     event.preventDefault();
-    tapZone(index);
+    startTapPointer(event, index);
   });
 });
+
+els.strip.addEventListener('pointermove', (event) => {
+  if (Tap.active && event.pointerId === Tap.pointerId) {
+    event.preventDefault();
+    const zone = zoneFromClientX(event.clientX);
+    if (zone !== Tap.zone) {
+      Tap.zone = zone;
+      sendPointer(zone, true);
+    }
+    return;
+  }
+  if (Swipe.active && event.pointerId === Swipe.pointerId) event.preventDefault();
+}, { passive: false });
+
 els.strip.addEventListener('pointerup', (event) => {
+  if (Tap.active && event.pointerId === Tap.pointerId) {
+    endTapPointer(event);
+    return;
+  }
   if (!Swipe.active || event.pointerId !== Swipe.pointerId) return;
   Swipe.active = false;
   swipeFrom(event);
 });
 
-els.strip.addEventListener('pointercancel', () => {
+els.strip.addEventListener('pointercancel', (event) => {
+  if (Tap.active && event.pointerId === Tap.pointerId) {
+    endTapPointer(event);
+  }
   Swipe.active = false;
 });
-
-els.strip.addEventListener('pointermove', (event) => {
-  if (Swipe.active && event.pointerId === Swipe.pointerId) event.preventDefault();
-}, { passive: false });
 
 window.addEventListener('keydown', (event) => {
   if (event.repeat) return;
@@ -578,14 +730,54 @@ function tick() {
   }
 
   for (const note of tapNotes.values()) {
+    if (note.active) {
+      const left = Math.max(0, note.left - (now - note.receivedAt) / 1000);
+      const elapsed = note.duration > 0 ? clamp(1 - left / note.duration, 0, 1) : 1;
+      let originZone = note.zone;
+      if (Array.isArray(note.slideZones) && note.slideZones.length > 1) {
+        const path = note.slideZones;
+        const segments = path.length - 1;
+        const segment = Math.min(segments - 1, Math.max(0, Math.floor(elapsed * segments)));
+        const local = elapsed * segments - segment;
+        originZone = path[segment] + (path[segment + 1] - path[segment]) * local;
+      }
+      note.el.style.top = '90%';
+      note.el.style.setProperty('--zone', originZone);
+      note.el.style.setProperty('--hold', `${clamp((left / 2.2) * 90, 0, 94)}vh`);
+      updateSlideVisual(note, elapsed, originZone);
+      note.el.classList.add('is-hold', 'is-active');
+      note.el.classList.add('is-now');
+      continue;
+    }
     const remaining = note.in - (now - note.receivedAt) / 1000;
     const progress = 1 - clamp(remaining / 2.2, 0, 1.2);
     note.el.style.top = `${clamp(progress * 90, -4, 94)}%`;
+    note.el.style.setProperty('--zone', note.zone);
+    note.el.style.setProperty('--hold', `${clamp((note.duration / 2.2) * 90, 0, 94)}vh`);
+    updateSlideVisual(note, 0);
+    note.el.classList.remove('is-active');
     note.el.classList.toggle('is-now', remaining < 0.2);
   }
 
   requestAnimationFrame(tick);
 }
+
+// iOS Safari can still treat a quick double-tap on a zone as a page zoom,
+// even with touch-action: none. Block the gesture and the synthetic
+// double-click while leaving normal button taps alone.
+for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+}
+
+document.addEventListener('dblclick', (event) => event.preventDefault(), { passive: false });
+
+let lastZoneTouchEnd = 0;
+document.addEventListener('touchend', (event) => {
+  if (!(event.target instanceof Element) || !event.target.closest('.play-strip')) return;
+  const now = performance.now();
+  if (now - lastZoneTouchEnd < 320) event.preventDefault();
+  lastZoneTouchEnd = now;
+}, { passive: false });
 
 if (els.code) {
   els.code.textContent = code ? `Game ${code}` : 'Game link missing';

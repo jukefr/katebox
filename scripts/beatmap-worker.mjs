@@ -35,6 +35,12 @@ const BIN_HZ = SAMPLE_RATE / FRAME_SIZE;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_MODEL = path.join(ROOT, 'models', 'adtof_frame_rnn.onnx');
+const BASIC_PITCH_MODEL = path.join(ROOT, 'models', 'basic_pitch.onnx');
+const BP_SAMPLE_RATE = 22050;
+const BP_WINDOW = 43844;
+const BP_HOP = 36164;
+const BP_OVERLAP = 30;
+const BP_FPS = BP_SAMPLE_RATE / 256;
 
 const args = process.argv.slice(2);
 const file = args.find((value) => !value.startsWith('--'));
@@ -83,7 +89,7 @@ for (let band = 0; band < SECTION_BANDS.length; band += 1) {
   }
 }
 
-function decodePcm(input) {
+function decodePcm(input, sampleRate = SAMPLE_RATE) {
   return new Promise((resolve, reject) => {
     const ffmpeg = spawn('ffmpeg', [
       '-hide_banner',
@@ -91,7 +97,7 @@ function decodePcm(input) {
       '-i', input,
       '-vn',
       '-ac', '1',
-      '-ar', String(SAMPLE_RATE),
+      '-ar', String(sampleRate),
       '-f', 'f32le',
       'pipe:1',
     ], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -99,9 +105,10 @@ function decodePcm(input) {
     const chunks = [];
     let bytes = 0;
     let stderr = '';
+    const maxBytes = MAX_SECONDS * sampleRate * 4;
 
     ffmpeg.stdout.on('data', (chunk) => {
-      if (bytes >= MAX_BYTES) {
+      if (bytes >= maxBytes) {
         ffmpeg.kill('SIGKILL');
         return;
       }
@@ -118,7 +125,7 @@ function decodePcm(input) {
         reject(new Error(stderr.trim() || `ffmpeg exited with code ${code}`));
         return;
       }
-      const joined = Buffer.concat(chunks, Math.min(bytes, MAX_BYTES));
+      const joined = Buffer.concat(chunks, Math.min(bytes, maxBytes));
       const usable = joined.byteLength - (joined.byteLength % 4);
       const aligned = new ArrayBuffer(usable);
       new Uint8Array(aligned).set(joined.subarray(0, usable));
@@ -262,6 +269,7 @@ function buildFeatures(pcm) {
   const frameCount = Math.max(0, Math.floor((pcm.length - FRAME_SIZE) / HOP_SIZE) + 1);
   const rawFull = new Float32Array(frameCount);
   const rawBands = BANDS.map(() => new Float32Array(frameCount));
+  const rawBandEnergy = BANDS.map(() => new Float32Array(frameCount));
   const rawSection = SECTION_BANDS.map(() => new Float32Array(frameCount));
   const rawEnergy = new Float32Array(frameCount);
 
@@ -279,7 +287,8 @@ function buildFeatures(pcm) {
 
     let flux = 0;
     for (let k = 1; k < bins; k += 1) {
-      const magnitude = Math.log1p(Math.sqrt(re[k] * re[k] + im[k] * im[k]) * 8);
+      const linear = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+      const magnitude = Math.log1p(linear * 8);
       current[k] = magnitude;
 
       if (frame > 0) {
@@ -290,6 +299,9 @@ function buildFeatures(pcm) {
           if (band >= 0) rawBands[band][frame] += diff;
         }
       }
+
+      const energyBand = BAND_INDEX[k];
+      if (energyBand >= 0) rawBandEnergy[energyBand][frame] += linear * linear;
 
       const sectionBand = SECTION_BAND_INDEX[k];
       if (sectionBand >= 0) rawSection[sectionBand][frame] += magnitude * magnitude;
@@ -316,6 +328,7 @@ function buildFeatures(pcm) {
     envelope,
     bandEnvelopes,
     rawBands,
+    rawBandEnergy,
     energy: buildEnergy(rawEnergy, frameCount),
     sectionPowers,
     low: bandEnvelopes[1],
@@ -324,36 +337,50 @@ function buildFeatures(pcm) {
 }
 
 function bandStrengths(features, frame) {
-  const values = features.rawBands.map((raw) => {
+  const from = Math.max(0, frame - 2);
+  const to = Math.min(features.frameCount - 1, frame + 2);
+  const flux = features.rawBands.map((raw) => {
     let sum = 0;
-    for (let i = Math.max(0, frame - 2); i <= Math.min(features.frameCount - 1, frame + 2); i += 1) {
-      sum += raw[i];
-    }
+    for (let i = from; i <= to; i += 1) sum += raw[i];
     return sum;
   });
-  const total = values.reduce((sum, value) => sum + value, 0);
-  return { values, total };
+  const energy = features.rawBandEnergy.map((raw) => {
+    let sum = 0;
+    for (let i = from; i <= to; i += 1) sum += raw[i];
+    return sum;
+  });
+  return {
+    flux,
+    energy,
+    fluxTotal: flux.reduce((sum, value) => sum + value, 0),
+    energyTotal: energy.reduce((sum, value) => sum + value, 0),
+  };
 }
 
 function classifyDrum(features, frame) {
-  const { values, total } = bandStrengths(features, frame);
-  if (total <= 0) return { drumClass: 0, percussive: 0 };
+  const { flux, energy, fluxTotal, energyTotal } = bandStrengths(features, frame);
+  if (fluxTotal <= 0 && energyTotal <= 0) return { drumClass: 0, percussive: 0 };
 
-  const [, kick, low, mid, snare, high, air] = values;
-  const kickShare = (kick + low) / total;
-  const snareShare = snare / total;
-  const hatShare = (high + air) / total;
-  const bodyShare = (low + mid) / total;
+  const share = (values, total) => values.map((value) => (total > 0 ? value / total : 0));
+  const f = share(flux, fluxTotal);
+  const e = share(energy, energyTotal);
+
+  // Blend transient flux with absolute band energy. Flux catches the hit;
+  // energy stops a broadband click from being called a hi-hat just because
+  // its high-frequency derivative is large.
+  const kickScore = (f[1] + f[2]) * 0.2 + (e[1] + e[2]) * 0.8;
+  const snareScore = f[4] * 0.25 + e[4] * 0.75;
+  const hatScore = (f[5] + f[6]) * 0.2 + (e[5] + e[6]) * 0.8;
+  const bodyScore = (f[2] + f[3]) * 0.3 + (e[2] + e[3]) * 0.7;
 
   let drumClass = 0;
-  if (hatShare > 0.3 && hatShare > kickShare * 1.05) drumClass = 3;
-  else if (snareShare > 0.24 || (snareShare + mid / total > 0.48 && kickShare < 0.3)) drumClass = 2;
-  else if (kickShare > 0.42) drumClass = 1;
-  else if (hatShare > 0.18) drumClass = 3;
-  else if (bodyShare > 0.55) drumClass = 4;
-  else if (total > 0) drumClass = 0;
+  if (hatScore > 0.3 && hatScore > kickScore * 1.08) drumClass = 3;
+  else if (snareScore > 0.22 || (snareScore + bodyScore > 0.45 && kickScore < 0.3)) drumClass = 2;
+  else if (kickScore > 0.4) drumClass = 1;
+  else if (hatScore > 0.2) drumClass = 3;
+  else if (bodyScore > 0.45) drumClass = 4;
 
-  const percussive = Math.max(0, Math.min(1, (kick + snare + high + air) / Math.max(1e-6, total)));
+  const percussive = Math.max(0, Math.min(1, (kickScore + snareScore + hatScore) * 0.8));
   return { drumClass, percussive };
 }
 
@@ -495,7 +522,205 @@ function modelOnsets(model, features) {
   ]);
 }
 
-function estimateTempo(envelope, frameCount) {
+/**
+ * Basic Pitch (Spotify, Apache-2.0) finds pitched notes in the full mix.
+ * We only use its long notes as optional hold notes. The model is tiny
+ * (230 KB) and processes ~70s of audio in a couple of seconds on CPU.
+ */
+async function runBasicPitch(file) {
+  if (noMl || !fs.existsSync(BASIC_PITCH_MODEL)) return null;
+
+  let audio;
+  try {
+    audio = await decodePcm(file, BP_SAMPLE_RATE);
+  } catch (error) {
+    console.error(`[beatmap] Basic Pitch decode failed: ${error.message}`);
+    return null;
+  }
+  if (audio.length < BP_SAMPLE_RATE) return null;
+
+  try {
+    const ort = (await import('onnxruntime-node')).default;
+    const session = await ort.InferenceSession.create(BASIC_PITCH_MODEL, {
+      executionProviders: ['cpu'],
+      intraOpNumThreads: Math.max(1, Math.min(4, Number(process.env.BEATMAP_THREADS) || 2)),
+    });
+
+    // Basic Pitch prepends half an overlap before windowing.
+    const pad = Math.floor(BP_OVERLAP * 256 / 2);
+    const source = new Float32Array(pad + audio.length);
+    source.set(audio, pad);
+
+    const starts = [];
+    for (let offset = 0; offset < source.length; offset += BP_HOP) starts.push(offset);
+
+    const noteBatches = [];
+    const onsetBatches = [];
+    const batchSize = 4;
+    for (let index = 0; index < starts.length; index += batchSize) {
+      const batch = starts.slice(index, index + batchSize);
+      const data = new Float32Array(batch.length * BP_WINDOW);
+      batch.forEach((start, row) => {
+        for (let i = 0; i < BP_WINDOW; i += 1) {
+          data[row * BP_WINDOW + i] = source[start + i] || 0;
+        }
+      });
+
+      const result = await session.run({
+        [session.inputNames[0]]: new ort.Tensor('float32', data, [batch.length, BP_WINDOW, 1]),
+      });
+      noteBatches.push(result['StatefulPartitionedCall:1']);
+      onsetBatches.push(result['StatefulPartitionedCall:2']);
+    }
+
+    const unwrap = (tensors) => {
+      const nOlap = Math.floor(BP_OVERLAP / 2);
+      const parts = [];
+      let total = 0;
+      for (const tensor of tensors) {
+        const [batch, frames, bins] = tensor.dims;
+        const usable = frames - nOlap * 2;
+        parts.push({ data: tensor.data, batch, frames, bins, usable });
+        total += batch * usable;
+      }
+      const out = new Float32Array(total * 88);
+      let cursor = 0;
+      for (const part of parts) {
+        for (let b = 0; b < part.batch; b += 1) {
+          for (let f = nOlap; f < part.frames - nOlap; f += 1) {
+            const from = (b * part.frames + f) * part.bins;
+            out.set(part.data.subarray(from, from + 88), cursor * 88);
+            cursor += 1;
+          }
+        }
+      }
+      const expected = Math.floor(audio.length / BP_HOP) * (172 - BP_OVERLAP);
+      const frames = Math.min(cursor, expected);
+      return { data: out.subarray(0, frames * 88), frames };
+    };
+
+    const note = unwrap(noteBatches);
+    const onset = unwrap(onsetBatches);
+
+    const notes = [];
+    for (let pitch = 0; pitch < 88; pitch += 1) {
+      let start = -1;
+      let peak = 0;
+      const push = (end) => {
+        if (start < 0) return;
+        const duration = (end - start) / BP_FPS;
+        if (duration >= 0.3 && duration <= 2.5 && peak >= 0.28) {
+          notes.push({
+            start: start / BP_FPS,
+            duration,
+            midi: 21 + pitch,
+            peak,
+          });
+        }
+        start = -1;
+        peak = 0;
+      };
+
+      for (let frame = 0; frame < note.frames; frame += 1) {
+        const index = frame * 88 + pitch;
+        const value = note.data[index] || 0;
+        const onsetValue = onset.data[index] || 0;
+
+        if (start < 0) {
+          if (value >= 0.24 && onsetValue >= 0.4) {
+            start = frame;
+            peak = value;
+          }
+          continue;
+        }
+
+        if (value < 0.2) {
+          push(frame);
+        } else if (onsetValue >= 0.7 && frame - start > 2) {
+          // A re-articulated note at the same pitch starts a new hold.
+          push(frame);
+          start = frame;
+          peak = value;
+        } else if (value > peak) {
+          peak = value;
+        }
+      }
+      push(note.frames);
+    }
+
+    return notes;
+  } catch (error) {
+    console.error(`[beatmap] Basic Pitch unavailable: ${error.message}`);
+    return null;
+  }
+}
+
+function sectionAtTime(sections, time) {
+  for (const section of sections) {
+    if (time >= section.start && time < section.end) return section;
+  }
+  return sections.length ? sections[sections.length - 1] : null;
+}
+
+function chooseHolds(notes, sections, duration) {
+  if (!Array.isArray(notes) || notes.length === 0 || !sections.length) return [];
+  const maxHolds = Math.max(2, Math.round(duration * 0.28));
+  const candidates = notes
+    .filter((note) => note.duration >= 0.38)
+    .filter((note) => note.midi >= 28 && note.midi <= 86)
+    .map((note) => {
+      const section = sectionAtTime(sections, note.start);
+      const label = section?.label || 'verse';
+      if (label === 'break' || label === 'intro' || label === 'outro') return null;
+      const boost = label === 'peak' ? 0.3 : label === 'groove' ? 0.15 : 0;
+      return {
+        ...note,
+        label,
+        score: note.peak * Math.min(1.8, note.duration) + boost,
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score);
+
+  const selected = [];
+  for (const note of candidates) {
+    if (selected.length >= maxHolds) break;
+    if (selected.some((other) => Math.abs(other.start - note.start) < 1.2)) continue;
+    selected.push(note);
+  }
+  selected.sort((a, b) => a.start - b.start);
+  return selected;
+}
+
+function mergeHolds(onsets, holds) {
+  if (holds.length === 0) return onsets;
+  let eligible = 0;
+  for (const hold of holds) {
+    let duration = Math.min(2.2, Math.max(0.45, hold.duration));
+    // Turn some longer holds into zigzag slides. Give them enough time for a
+    // thumb to follow a few short segments rather than a single snap.
+    let slide = 0;
+    if (duration >= 0.5) {
+      slide = eligible % 2 === 0 ? 1 : -1;
+      eligible += 1;
+      duration = Math.min(2.5, Math.max(2.2, duration));
+    }
+    onsets.push([
+      Number(hold.start.toFixed(3)),
+      Number(Math.max(0.25, Math.min(1, hold.peak)).toFixed(3)),
+      0,
+      0,
+      6,
+      0.4,
+      Number(duration.toFixed(3)),
+      slide,
+    ]);
+  }
+  onsets.sort((a, b) => a[0] - b[0]);
+  return onsets;
+}
+
+function estimateTempo(envelope, frameCount, features) {
   if (frameCount < 200) return null;
 
   let mean = 0;
@@ -598,7 +823,7 @@ function estimateTempo(envelope, frameCount) {
     for (let i = offset; i < beats.length; i += 4) {
       const frame = Math.round((beats[i] * SAMPLE_RATE) / HOP_SIZE);
       for (let d = -2; d <= 2; d += 1) {
-        score += featuresSafeLow(featuresRef, frame + d);
+        score += lowBandAt(features, frame + d);
       }
     }
     if (score > bestDownbeatScore) {
@@ -616,10 +841,7 @@ function estimateTempo(envelope, frameCount) {
   };
 }
 
-// Small indirection so estimateTempo stays a pure function while still being
-// able to weight downbeats by the low band.
-let featuresRef = null;
-function featuresSafeLow(features, frame) {
+function lowBandAt(features, frame) {
   if (!features) return 0;
   const index = Math.max(0, Math.min(features.frameCount - 1, frame));
   return features.bandEnvelopes[1][index] || 0;
@@ -809,15 +1031,24 @@ function buildSections({ duration, energy, density, features, beats }) {
     });
   }
 
+  // Label sections relative to this track, not to an absolute loudness
+  // scale. A quiet song's chorus should still read as its peak section.
+  const levels = sections.map((section) => section.level).sort((a, b) => a - b);
+  const densities = sections.map((section) => section.density).sort((a, b) => a - b);
+  const at = (values, fraction) => values[Math.min(values.length - 1, Math.max(0, Math.round(fraction * (values.length - 1))))];
+  const levelHigh = at(levels, 0.7);
+  const levelLow = at(levels, 0.28);
+  const densityHigh = at(densities, 0.65);
+
   for (let i = 0; i < sections.length; i += 1) {
     const section = sections[i];
     const previous = sections[i - 1];
-    if (i === 0 && section.level < 0.58) section.label = 'intro';
-    else if (i === sections.length - 1 && section.level < 0.58) section.label = 'outro';
-    else if (section.level >= 0.72) section.label = 'peak';
-    else if (section.density >= 0.65 && section.level >= 0.5) section.label = 'groove';
-    else if (section.level < 0.32) section.label = 'break';
-    else if (previous && section.level - previous.level > 0.1) section.label = 'build';
+    if (i === 0 && section.level <= at(levels, 0.4)) section.label = 'intro';
+    else if (i === sections.length - 1 && section.level <= at(levels, 0.4)) section.label = 'outro';
+    else if (section.level >= levelHigh && section.density >= at(densities, 0.45)) section.label = 'peak';
+    else if (section.density >= densityHigh && section.level >= at(levels, 0.3)) section.label = 'groove';
+    else if (section.level <= levelLow) section.label = 'break';
+    else if (previous && section.level - previous.level > 0.08) section.label = 'build';
   }
 
   return sections;
@@ -836,16 +1067,16 @@ function intensityTimeline(energy, density, duration) {
 try {
   const pcm = await decodePcm(file);
   const features = buildFeatures(pcm);
-  featuresRef = features;
 
   const model = await runAdtof(pcm);
   const dspOnsets = pickOnsets(features);
   const modelHits = modelOnsets(model, features);
   // Prefer the model's drum transcription. If it is absent (or produces
   // nothing for an unusual track), fall back to the DSP detector.
-  const onsets = modelHits.length > 0 ? modelHits : dspOnsets;
+  let onsets = modelHits.length > 0 ? modelHits : dspOnsets;
+  const baseSource = modelHits.length > 0 ? 'adtof' : 'dsp';
 
-  const tempo = estimateTempo(features.envelope, features.frameCount);
+  const tempo = estimateTempo(features.envelope, features.frameCount, features);
   const duration = Number((pcm.length / SAMPLE_RATE).toFixed(2));
 
   const energy = timelineFromSeries(features.energy, features.frameCount, duration);
@@ -859,15 +1090,23 @@ try {
     beats: tempo?.beats ?? [],
   });
 
+  // Basic Pitch is optional and only supplies long pitched notes. They are
+  // attached as hold events after the drum chart is already built, so the
+  // normal rhythm mapping stays intact if it is unavailable.
+  const pitchedNotes = await runBasicPitch(file);
+  const holds = chooseHolds(pitchedNotes || [], sections, duration);
+  if (holds.length > 0) onsets = mergeHolds(onsets, holds);
+
   process.stdout.write(JSON.stringify({
-    version: 3,
-    source: onsets === modelHits ? 'adtof' : 'dsp',
+    version: 4,
+    source: holds.length > 0 ? `${baseSource}+basicpitch` : baseSource,
     duration,
     bpm: tempo?.bpm ?? null,
     phase: tempo?.phase ?? null,
     beats: tempo?.beats ?? [],
     downbeats: tempo?.downbeats ?? [],
-    onsets: onsets.slice(0, 8000),
+    onsets: onsets.slice(0, 9000),
+    holds: holds.length,
     energy,
     density,
     intensity,

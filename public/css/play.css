@@ -3,10 +3,15 @@
 html,
 body {
   height: 100%;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 body.page--play {
   min-height: 100svh;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
   background:
     radial-gradient(ellipse 80% 55% at 50% 0%, rgba(91, 207, 250, 0.12), transparent 70%),
     radial-gradient(ellipse 70% 50% at 50% 100%, rgba(245, 169, 184, 0.08), transparent 72%),
@@ -266,6 +271,7 @@ body.page--play {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .play-hit-line {
@@ -712,4 +718,95 @@ body.play-tap-mode .play-head {
   z-index: 9;
   transform: translate(-50%, -50%);
   margin: 0;
+}
+
+/* Held notes keep their orb at the hit line and grow a tail upward while
+   the player stays in the matching zone. */
+.play-tap-note.is-hold::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 5px;
+  height: var(--hold, 0vh);
+  border-radius: 999px;
+  background: linear-gradient(
+    to top,
+    rgba(var(--play-rgb, 143, 227, 255), 0.95),
+    rgba(var(--play-rgb, 143, 227, 255), 0.28)
+  );
+  box-shadow: 0 0 12px rgba(var(--play-rgb, 143, 227, 255), 0.55);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.play-tap-note.is-active {
+  z-index: 2;
+  box-shadow: 0 0 34px rgba(var(--play-rgb, 143, 227, 255), 1);
+}
+
+.play-tap-note.is-active::after {
+  background: #fff;
+}
+
+/* Slide notes: a zigzag path attached to the orb. */
+.play-slide-path {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.play-tap-note:not(.is-slide) .play-slide-path {
+  display: none;
+}
+
+.play-slide-path polyline {
+  fill: none;
+  stroke: rgba(var(--play-rgb, 143, 227, 255), 0.8);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px rgba(var(--play-rgb, 143, 227, 255), 0.6));
+}
+
+.play-slide-path circle {
+  fill: rgba(13, 14, 20, 0.62);
+  stroke: rgba(var(--play-rgb, 143, 227, 255), 0.9);
+  stroke-width: 2;
+}
+
+.play-tap-note.is-active .play-slide-path polyline {
+  stroke: #fff;
+  stroke-width: 5;
+  filter: drop-shadow(0 0 8px rgba(var(--play-rgb, 143, 227, 255), 0.9));
+}
+
+.play-tap-note.is-slide.is-hold::before {
+  display: none;
+}
+
+/* Beatmap-processing indicator on the phone controller. */
+.play-game.is-loading .play-status {
+  color: rgba(91, 207, 250, 0.95);
+}
+
+.play-game.is-loading .play-status::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: middle;
+  animation: play-loading-pulse 1s ease-in-out infinite;
+}
+
+@keyframes play-loading-pulse {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.15); }
 }

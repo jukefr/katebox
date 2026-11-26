@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0a0a0c">
-  <meta name="robots" content="noindex">
+  <meta name="robots" content="noindex, nofollow">
   <title>Room · Katebox</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -49,14 +49,10 @@
     </div>
 
     <div class="room-header-right">
-      <button class="btn btn-outline share-btn room-play" id="arcade-play" type="button" title="Play or join Asteroid Beat" aria-label="Play or join Asteroid Beat">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7h13A3.5 3.5 0 0 1 22 10.5v4a3.5 3.5 0 0 1-6.3 2.1L14 15h-4l-1.7 1.6A3.5 3.5 0 0 1 2 14.5v-4A3.5 3.5 0 0 1 5.5 7Z"/><path d="M6 11h4M8 9v4"/><path d="M15 10h.01M17.5 12.5h.01"/></svg>
-        <span class="share-label">Play</span>
-      </button>
       <div class="presence" id="presence" aria-label="People in this room"></div>
-      <button class="btn btn-outline share-btn" id="share-btn" type="button">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1.1-1.1"/></svg>
-        <span class="share-label">Invite</span>
+      <button class="btn btn-outline share-btn room-play" id="arcade-play" type="button" title="Open the Asteroid Beat arcade" aria-label="Open the Asteroid Beat arcade">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 7h13A3.5 3.5 0 0 1 22 10.5v4a3.5 3.5 0 0 1-6.3 2.1L14 15h-4l-1.7 1.6A3.5 3.5 0 0 1 2 14.5v-4A3.5 3.5 0 0 1 5.5 7Z"/><path d="M6 11h4M8 9v4"/><path d="M15 10h.01M17.5 12.5h.01"/></svg>
+        <span class="share-label">Arcade</span>
       </button>
     </div>
   </header>
@@ -118,9 +114,15 @@
             <button class="icon-btn" id="play-btn" type="button" title="Pause" aria-label="Pause" hidden>
               <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 7-10 7V5Z"/><path d="M19 5v14"/></svg>
             </button>
-            <button class="icon-btn" id="mute-btn" type="button" title="Mute" aria-label="Mute" hidden>
-              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>
-            </button>
+            <div class="volume-control" id="volume-control" hidden>
+              <button class="icon-btn" id="mute-btn" type="button" title="Mute" aria-label="Mute">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18 6a8.5 8.5 0 0 1 0 12"/></svg>
+              </button>
+              <div class="volume-popover">
+                <svg class="volume-popover-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></svg>
+                <input class="volume-slider" id="volume-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+              </div>
+            </div>
             <button class="btn btn-outline skip-btn" id="skip-btn" type="button" hidden>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5l10 7-10 7V5Z"/><path d="M19 5v14"/></svg>
               <span>Skip</span>

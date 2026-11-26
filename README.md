@@ -12,7 +12,7 @@ A collaborative YouTube and SoundCloud queue for you and your friends. Start a r
 - **Shuffle mode** — toggle shuffle in the queue header. It randomises the upcoming queue and remembers the pre-shuffle order; switching it off restores that order. New items added while shuffled join the restored queue at the end. Dragging manually exits shuffle mode and keeps your order.
 - **Scan to join** — a QR code near the top of the queue points at the room URL. Tap it for a large version that’s easy to scan from across the room.
 - **Automatic playback** — the room creator is the host. Their player starts the first video or track and auto-advances when it ends. Guests stay in sync (play, pause, seek and drift correction).
-- **Video and audio** — YouTube videos use the familiar video stage; SoundCloud tracks get an artwork stage with a custom transport, clean progress bar and a link back to the source.
+- **Video and audio** — YouTube videos use the familiar video stage; SoundCloud tracks get an artwork stage with a custom transport, clean progress bar and a link back to the source. Hover the volume icon for a per-device volume slider; your level is remembered.
 - **Host controls** — play/pause, seek, skip, play now, and remove any item. Guests can remove items they added.
 - **Presence** — see who is in the room. If the host disappears, playback pauses and anyone can take over.
 - **Shared sound** — everyone controls their own audio. Browsers block autoplay with sound, so players start muted and show a one-tap prompt.
@@ -24,7 +24,7 @@ A collaborative YouTube and SoundCloud queue for you and your friends. Start a r
 
 ## Arcade
 
-Click **Play** in the room’s top bar. The arcade opens automatically on the host’s screen as an overlay over the current cover/clip, and anyone already in the room can press Play on their own device to join. No QR code, no game code.
+Click **Arcade** in the room’s top bar. The arcade opens automatically on the host’s screen as an overlay over the current cover/clip, and anyone already in the room can press Arcade on their own device to join. No QR code, no game code.
 
 **Asteroid Beat** turns the room’s music into a five-zone rhythm game. Every pilot gets an equal slice of the ring — capped at just under half the circle so even a solo player stays readable — with five zones: **far left / left / centre / right / far right**. Notes ride the beat outward from the central core — slide into the matching zone before they land. Being settled in the right zone scores **PERFECT**; a last-moment slide scores **GOOD**. Combos multiply your score, and the highest score after 60 seconds wins.
 
@@ -37,14 +37,18 @@ On this keyboard:
 
 ### Start from the room
 
-The room’s **Play** button is the whole invite. Anyone in the room can press it; the arcade opens automatically on the host’s screen, over the current cover/clip. Everyone else just presses Play to join. Your device is detected automatically:
+The room’s **Arcade** button is the whole invite. Anyone in the room can press it; the arcade opens automatically on the host’s screen, over the current cover/clip. Everyone else just presses Arcade to join. Your device is detected automatically:
 
 - **Phone/tablet:** notes fall from the top of the screen down to a line about 90vh below; tap the orb when it reaches the line. The phone shows only your own notes and five zones.
 - **Computer:** use `←` / `→` or `A` / `D` (or a mouse swipe) to slide the five-zone bar.
 
-Phone charts ignore the five-zone travel-time limit — notes can jump to opposite zones because you’re tapping rather than sliding. Computer/slide charts keep the reaction-time + movement budget so they stay reachable.
+Phone charts ignore the five-zone travel-time limit — notes can jump to opposite zones because you’re tapping rather than sliding. Phone peaks are topped up to about **three notes per second**; computer/slide charts keep the reaction-time + movement budget so they stay reachable.
 
-The game starts automatically on the **first movement or tap**. Rounds and track changes transition automatically; there is no host start button to wait for. Inactive controllers are dropped after about 30 seconds, and the session stays open for everyone else.
+Some notes are **holds**: the orb grows a tail, and you keep the matching zone until the tail drains. Some holds are **zigzag slides** — a path shows the turns, and on a phone you keep your thumb down and drag through the zones in order. Slides are deliberately slow (about 2.2 seconds) and stay in the inner lanes so following them never turns into a fast edge swipe. On a keyboard, slide through the same zones in order. Lifting early, skipping a turn, or leaving the path breaks the hold and resets your combo. Finishing it adds a hold bonus.
+
+Phone charts are built for two thumbs: a hold or slide claims that thumb, nearby taps are removed, and no other notes are scheduled during it or immediately after.
+
+The game starts automatically on the **first movement or tap**. Rounds and track changes transition automatically; there is no host start button to wait for. Inactive controllers are dropped after about 30 seconds, and the session stays open for everyone else. If the host screen has no connected players and no input for 30 seconds, the arcade closes itself so it stops covering the room.
 
 There is **no player cap**, and nobody on the host keyboard is forced to play. The host can just watch; press A/D, ←/→, F/G or J/L to drop a local ship in whenever you want. Any number of phones or extra computers can join alongside them. The ring gets crowded, but that’s part of the deal.
 
@@ -52,9 +56,21 @@ There is **no player cap**, and nobody on the host keyboard is forced to play. T
 
 ### Beatmaps
 
-Mapped charts are currently **SoundCloud-only**: YouTube blocks server-side downloads without a login, so YouTube rooms use the estimated beat grid. For SoundCloud, the server reads the audio with `yt-dlp`, detects the hits and tempo with `ffmpeg`, and caches a beatmap under `data/beatmaps/`. Notes are placed on detected drum/transient hits: quiet passages stay sparse and drum-led, while drops and busy sections get denser phrases, chords and harder zone jumps. If a track feels slightly early or late, tap `T` a few times on the ready screen to nudge the chart’s audio offset. The chart follows the actual song. The first read takes a few seconds; later rounds reuse the cached map. If analysis is unavailable, tap `T` (or **Tap the beat**) along with the music to lock the BPM and phase. On the landing page, where there is no room track, it runs a 120 BPM practice chart. If the music pauses mid-round the game waits, and if the track ends or changes the round ends with final scores.
+Mapped charts are currently **SoundCloud-only**: YouTube blocks server-side downloads without a login, so YouTube rooms use the estimated beat grid. For SoundCloud, the server reads the audio with `yt-dlp`, decodes it with `ffmpeg`, and caches a beatmap under `data/beatmaps/`.
 
-For SoundCloud-mapped charts the server needs `yt-dlp` and `ffmpeg`. Without them the arcade still runs, using the estimated beat grid. The analyser only uses the current room track and caches the result; it does not keep copies of the audio.
+The analyser runs three passes:
+
+- **Drum transcription** — the optional [ADTOF Frame-RNN](https://huggingface.co/thebluescreen/adtof-drums-onnx) model recognises kick, snare, toms, hi-hat and cymbals on the full mix. It is small (about 2 MB), runs on CPU through ONNX Runtime, and turns drum hits into note events.
+- **Long-note transcription** — the optional [Basic Pitch](https://github.com/spotify/basic-pitch) model (about 230 KB, Apache-2.0) finds sustained pitched notes in vocals, bass, synth and pads. Long notes become occasional **hold notes**; some are turned into one-zone **slides**. They are capped and spread out so the chart does not turn into a wall of holds, and phone charts keep taps away from them.
+- **Structure and pulse** — a pure-JS spectral pass finds tempo, beats, downbeats, loudness, onset density and section boundaries. Sections are labelled **intro / verse / build / peak / break / groove / outro** from the track’s own dynamics, not a fixed loudness threshold.
+
+That structure drives the chart: peaks get denser phrases, more chords and wider phone jumps; breaks thin out to kicks and accents; builds ramp up. Drum class also affects lanes — kicks favour the centre, snares the body, hats the edges — so the pattern follows the kit instead of sprinkling notes evenly.
+
+The models are optional. `npm install` pulls in `onnxruntime-node`; if the runtime or model files are missing, the worker falls back to a DSP drum classifier and the arcade still works. The ADTOF weights are **CC BY-NC-SA 4.0** (non-commercial), with attribution in `models/NOTICE-adtof.md`. Basic Pitch is **Apache-2.0** (commercial use permitted), with attribution in `models/NOTICE-basic-pitch.md`. Run `npm run models:fetch` to restore the model files, or delete them for a DSP-only setup.
+
+If a track feels slightly early or late, tap `T` a few times on the ready screen to nudge the chart’s audio offset. The chart follows the actual song. The first read takes a few seconds; later rounds reuse the cached map. If analysis is unavailable, tap `T` (or **Tap the beat**) along with the music to lock the BPM and phase. On the landing page, where there is no room track, it runs a 120 BPM practice chart. If the music pauses mid-round the game waits, and if the track ends or changes the round ends with final scores.
+
+For SoundCloud-mapped charts the server needs `yt-dlp` and `ffmpeg`; ONNX Runtime is optional. Without them the arcade still runs, using the estimated beat grid. The analyser only uses the current room track and caches the result; it does not keep copies of the audio.
 
 ![Asteroid Beat with phone players](docs/arcade.png)
 
@@ -161,7 +177,7 @@ The smoke test creates a room, connects a host and a guest, adds YouTube and Sou
 
 ## Support
 
-If Katebox is useful to you, you can support it on [Ko-fi](https://ko-fi.com/cmoswipe). There’s also a Support button in the site header and in the room’s queue footer.
+If Katebox is useful to you, you can support it on [Ko-fi](https://ko-fi.com/cmoswipe). There’s also a Support button in the site header and in the room footer.
 
 ## Notes and limitations
 
