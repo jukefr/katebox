@@ -1,5 +1,10 @@
 # Katebox
 
+> **Archived.** Katebox was replaced by [Jukebox](https://box.juke.fr), which runs the same room
+> model on a Next front end (`github.com/jukefr/jukebox`). Every room that existed here was carried
+> over, playback position included; a room code from Katebox still opens. This repository is kept
+> read-only for reference. Nothing new goes in it.
+
 A collaborative YouTube and SoundCloud queue for you and your friends. Start a room, share one link, and everyone adds videos or tracks. The host's player runs through the queue automatically — no accounts, no downloads, just a link.
 
 ![Katebox landing page](docs/landing.png)
